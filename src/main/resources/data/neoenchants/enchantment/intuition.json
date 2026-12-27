@@ -1,0 +1,11 @@
+{
+  "description": { "translate": "enchantment.neoenchants.intuition", "fallback": "Intuition" },
+  "supported_items": "#neoenchants:enchantable/tools_and_weapons",
+  "primary_items": "#neoenchants:enchantable/tools_and_weapons",
+  "weight": 5,
+  "max_level": 4,
+  "min_cost": { "base": 5, "per_level_above_first": 8 },
+  "max_cost": { "base": 55, "per_level_above_first": 8 },
+  "anvil_cost": 2,
+  "slots": ["mainhand"]
+}

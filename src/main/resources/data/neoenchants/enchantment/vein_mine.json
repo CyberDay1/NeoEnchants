@@ -1,0 +1,11 @@
+{
+  "description": { "translate": "enchantment.neoenchants.vein_mine", "fallback": "Vein Mine" },
+  "supported_items": "#neoenchants:enchantable/vein_mine",
+  "primary_items": "#neoenchants:enchantable/vein_mine",
+  "weight": 2,
+  "max_level": 5,
+  "min_cost": { "base": 5, "per_level_above_first": 8 },
+  "max_cost": { "base": 55, "per_level_above_first": 8 },
+  "anvil_cost": 4,
+  "slots": ["mainhand"]
+}

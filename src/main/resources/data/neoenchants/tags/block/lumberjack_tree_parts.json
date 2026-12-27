@@ -1,0 +1,4 @@
+{ "values": [
+  "#minecraft:beehives", "minecraft:cocoa", "minecraft:mangrove_roots", "minecraft:muddy_mangrove_roots", "minecraft:moss_carpet",
+  { "id": "minecraft:pale_moss_carpet", "required": false }, { "id": "minecraft:pale_hanging_moss", "required": false }
+] }

@@ -1,0 +1,5 @@
+{ "values": [
+  "minecraft:farmland", "minecraft:dirt_path", "minecraft:suspicious_sand", "minecraft:suspicious_gravel",
+  { "id": "minecraft:snow_bricks", "required": false }, { "id": "minecraft:snow_brick_slab", "required": false },
+  { "id": "minecraft:snow_brick_wall", "required": false }, { "id": "minecraft:snow_brick_stairs", "required": false }
+] }

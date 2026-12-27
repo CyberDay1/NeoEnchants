@@ -1,0 +1,6 @@
+{ "values": [
+  "#minecraft:dirt", "#minecraft:sand", "#minecraft:nylium", "#minecraft:base_stone_overworld", "#minecraft:base_stone_nether",
+  "minecraft:gravel", "minecraft:clay", "minecraft:soul_sand", "minecraft:soul_soil", "minecraft:end_stone",
+  "minecraft:grass_block", "minecraft:podzol", "minecraft:mycelium", "minecraft:mud", "minecraft:magma_block", "minecraft:ancient_debris",
+  { "id": "#c:end_stones", "required": false }, { "id": "#c:ores", "required": false }
+] }

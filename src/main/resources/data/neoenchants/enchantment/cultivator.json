@@ -1,0 +1,11 @@
+{
+  "description": { "translate": "enchantment.neoenchants.cultivator", "fallback": "Cultivator" },
+  "supported_items": "#minecraft:hoes",
+  "primary_items": "#minecraft:hoes",
+  "weight": 5,
+  "max_level": 2,
+  "min_cost": { "base": 5, "per_level_above_first": 10 },
+  "max_cost": { "base": 55, "per_level_above_first": 10 },
+  "anvil_cost": 2,
+  "slots": ["mainhand", "offhand"]
+}

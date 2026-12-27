@@ -1,0 +1,45 @@
+<script>
+  (() => {
+    const root = document.documentElement;
+    const prefix = 'neoenchants.ui.';
+    const palettes = ['protan', 'deutan', 'tritan', 'mono'];
+
+    /* Read before first paint. The controls also work without browser storage. */
+    try {
+      if (localStorage.getItem(prefix + 'theme') === 'light') root.dataset.theme = 'light';
+      const palette = localStorage.getItem(prefix + 'palette');
+      if (palettes.includes(palette)) root.dataset.palette = palette;
+    } catch {}
+
+    function save(key, value) {
+      root.dataset[key] = value;
+      try { localStorage.setItem(prefix + key, value); } catch {}
+    }
+
+    /* Just the Docs 0.12.0 assumes that focus always moves to another element. */
+    document.addEventListener('focusout', event => {
+      if (event.relatedTarget || !event.target.closest('#search-input, #search-results')) return;
+      root.classList.remove('search-active');
+      event.stopPropagation();
+    }, true);
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const theme = document.getElementById('neoenchants-theme');
+      const palette = document.getElementById('neoenchants-palette');
+      if (!theme || !palette) return;
+
+      function updateTheme() {
+        const light = root.dataset.theme === 'light';
+        theme.setAttribute('aria-pressed', String(light));
+      }
+      updateTheme();
+      theme.addEventListener('click', () => {
+        save('theme', root.dataset.theme === 'light' ? 'dark' : 'light');
+        updateTheme();
+      });
+      palette.value = root.dataset.palette || 'default';
+      palette.addEventListener('change', () => save('palette', palette.value));
+      theme.parentElement.hidden = false;
+    });
+  })();
+</script>

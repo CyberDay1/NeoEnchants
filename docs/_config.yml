@@ -1,0 +1,43 @@
+title: NeoEnchants
+description: Player guides, enchantments and pack configuration for NeoEnchants on NeoForge.
+url: https://cyberday1.github.io
+baseurl: /NeoEnchants
+theme: just-the-docs
+color_scheme: nebula
+
+plugins:
+  - jekyll-include-cache
+  - jekyll-seo-tag
+  - jekyll-relative-links
+
+markdown: kramdown
+kramdown:
+  input: GFM
+  auto_ids: true
+  syntax_highlighter: rouge
+permalink: /:basename
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default
+
+search_enabled: true
+search:
+  heading_level: 3
+  previews: 2
+  preview_words_before: 3
+  preview_words_after: 3
+  tokenizer_separator: /[\s\-/]+/
+  rel_url: true
+  button: false
+
+heading_anchors: true
+back_to_top: true
+back_to_top_text: "Back to top"
+footer_content: "NeoEnchants by CyberDay1. All rights reserved."
+
+exclude:
+  - Gemfile
+  - Gemfile.lock
+  - vendor

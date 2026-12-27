@@ -1,0 +1,11 @@
+{
+  "description": { "translate": "enchantment.neoenchants.lumberjack", "fallback": "Lumberjack" },
+  "supported_items": "#minecraft:axes",
+  "primary_items": "#minecraft:axes",
+  "weight": 2,
+  "max_level": 2,
+  "min_cost": { "base": 15, "per_level_above_first": 10 },
+  "max_cost": { "base": 65, "per_level_above_first": 10 },
+  "anvil_cost": 4,
+  "slots": ["mainhand"]
+}

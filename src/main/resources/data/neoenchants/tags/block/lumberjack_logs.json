@@ -1,0 +1,7 @@
+{ "values": [
+  "#minecraft:logs",
+  { "id": "betternether:mushroom_fir_trunk", "required": false },
+  { "id": "betternether:stalagnate_trunk", "required": false },
+  { "id": "betternether:willow_branch", "required": false },
+  { "id": "betternether:willow_trunk", "required": false }
+] }

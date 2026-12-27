@@ -1,0 +1,220 @@
+:root {
+  --neoenchants-bg:        #130f1d;
+  --neoenchants-surface:   #211831;
+  --neoenchants-surface-2: #191326;
+  --neoenchants-border:    #4b3963;
+  --neoenchants-text:      #e7dff4;
+  --neoenchants-heading:   #fff7ff;
+  --neoenchants-muted:     #c8b6df;
+  --neoenchants-code-bg:   #211831;
+  --neoenchants-accent:    #a8f5e8;
+  --neoenchants-accent-2:  #cda6ff;
+  --neoenchants-on-accent: #112922;
+}
+
+html[data-theme='light'] {
+  --neoenchants-bg:        #fbf9ff;
+  --neoenchants-surface:   #ffffff;
+  --neoenchants-surface-2: #f0e9fa;
+  --neoenchants-border:    #cbb9e0;
+  --neoenchants-text:      #281838;
+  --neoenchants-heading:   #281838;
+  --neoenchants-muted:     #5c4974;
+  --neoenchants-code-bg:   #eef3fa;
+  --neoenchants-accent:    #00665b;
+  --neoenchants-accent-2:  #7134a5;
+  --neoenchants-on-accent: #ffffff;
+}
+
+html:not([data-theme='light'])[data-palette='protan'] { --neoenchants-accent: #5a9bd4; --neoenchants-accent-2: #e69f00; --neoenchants-on-accent: #051522; }
+html[data-theme='light'][data-palette='protan']        { --neoenchants-accent: #2e6ba5; --neoenchants-accent-2: #8c5a00; --neoenchants-on-accent: #ffffff; }
+
+html:not([data-theme='light'])[data-palette='deutan'] { --neoenchants-accent: #2a8fcf; --neoenchants-accent-2: #e69f00; --neoenchants-on-accent: #04121d; }
+html[data-theme='light'][data-palette='deutan']        { --neoenchants-accent: #006aaa; --neoenchants-accent-2: #8c5a00; --neoenchants-on-accent: #ffffff; }
+
+html:not([data-theme='light'])[data-palette='tritan'] { --neoenchants-accent: #2e9c52; --neoenchants-accent-2: #cc6677; --neoenchants-on-accent: #03150a; }
+html[data-theme='light'][data-palette='tritan']        { --neoenchants-accent: #117733; --neoenchants-accent-2: #a83f50; --neoenchants-on-accent: #ffffff; }
+
+html:not([data-theme='light'])[data-palette='mono'] { --neoenchants-accent: #9aa3af; --neoenchants-accent-2: #c2c9d4; --neoenchants-on-accent: #0d1118; }
+html[data-theme='light'][data-palette='mono']        { --neoenchants-accent: #5a626f; --neoenchants-accent-2: #626976; --neoenchants-on-accent: #ffffff; }
+
+body {
+  background-color: var(--neoenchants-bg);
+  color: var(--neoenchants-text);
+}
+
+.side-bar,
+.search {
+  background-color: var(--neoenchants-surface-2);
+}
+
+.main-content {
+  h1, h2, h3, h4, h5, h6,
+  .text-alpha, .text-beta, .text-gamma, .text-delta, .text-epsilon {
+    color: var(--neoenchants-heading);
+  }
+}
+
+.main-content a:not(.btn),
+.site-title,
+a.nav-list-expander,
+.breadcrumb-nav a,
+.site-footer a,
+.site-button,
+.site-button .icon,
+.main-content .anchor-heading svg,
+.search-result-doc .search-result-icon {
+  color: var(--neoenchants-accent);
+}
+.main-content a:not(.btn) {
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+}
+
+.nav-list .nav-list-item .nav-list-link,
+.nav-list .nav-list-item > .nav-list .nav-list-item .nav-list-link {
+  color: var(--neoenchants-text);
+  &:hover { color: var(--neoenchants-accent); background-color: var(--neoenchants-surface); }
+  &.active {
+    color: var(--neoenchants-accent);
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 0 var(--neoenchants-accent);
+  }
+}
+.nav-list .nav-list-item .nav-list-expander svg { color: var(--neoenchants-muted); }
+
+.main-content code {
+  background-color: var(--neoenchants-code-bg);
+  border-color: var(--neoenchants-border);
+}
+.highlight,
+.highlight pre,
+div.highlighter-rouge,
+figure.highlight,
+pre.highlight {
+  background-color: var(--neoenchants-code-bg);
+}
+table { background-color: var(--neoenchants-surface); }
+th, td { border-color: var(--neoenchants-border); background-color: transparent; }
+tr:nth-child(2n) { background-color: var(--neoenchants-surface-2); }
+
+hr,
+.main-header,
+.site-header { border-color: var(--neoenchants-border); }
+
+.search-input {
+  background-color: var(--neoenchants-surface);
+  color: var(--neoenchants-text);
+}
+.search-result { background-color: var(--neoenchants-surface); }
+.search-result:hover,
+.search-result.active { background-color: var(--neoenchants-surface-2); }
+
+a.btn.btn-primary,
+a.btn.btn-primary:hover {
+  background-color: var(--neoenchants-accent);
+  color: var(--neoenchants-on-accent);
+  background-image: none;
+  &:hover { filter: brightness(1.08); }
+}
+
+.neoenchants-a11y-controls[hidden] { display: none; }
+.neoenchants-a11y-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+  font-size: 0.75rem;
+}
+.neoenchants-a11y-btn {
+  cursor: pointer;
+  padding: 0.15rem 0.55rem;
+  border: 1px solid var(--neoenchants-border);
+  border-radius: 4px;
+  background-color: var(--neoenchants-surface);
+  color: var(--neoenchants-text);
+  font: inherit;
+  line-height: 1.6;
+}
+.neoenchants-a11y-btn:hover { border-color: var(--neoenchants-accent); }
+.neoenchants-a11y-btn[aria-pressed="true"] {
+  color: var(--neoenchants-on-accent);
+  border-color: var(--neoenchants-accent);
+  background: var(--neoenchants-accent);
+}
+.neoenchants-a11y-palette {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.neoenchants-a11y-palette label { color: var(--neoenchants-muted); }
+.neoenchants-a11y-select {
+  padding: 0.1rem 0.3rem;
+  border: 1px solid var(--neoenchants-border);
+  border-radius: 4px;
+  background-color: var(--neoenchants-surface);
+  color: var(--neoenchants-text);
+  font: inherit;
+}
+
+.neoenchants-a11y-btn, .neoenchants-a11y-select {
+  min-height: 2rem;
+  border-color: var(--neoenchants-muted);
+}
+
+.neoenchants-a11y-btn:focus-visible,
+.neoenchants-a11y-select:focus-visible {
+  outline: 2px solid var(--neoenchants-accent);
+  outline-offset: 2px;
+}
+
+// Keep the same palette in the search overlay and the syntax highlighter.
+.site-title:hover, .site-button:hover, .nav-list-link.active, .nav-list-link:hover {
+  background-image: none !important;
+  background-color: var(--neoenchants-surface);
+}
+a.btn:not(.btn-primary), a.btn:not(.btn-primary):hover {
+  color: var(--neoenchants-heading);
+  background: var(--neoenchants-surface);
+  border: 1px solid var(--neoenchants-border);
+}
+.search-results, .search-overlay { background-color: var(--neoenchants-bg); }
+.search-result-title, .search-result-doc, .search-result-section { color: var(--neoenchants-heading); }
+.search-result-previews, .search-result-rel-url, .site-footer, .main-content footer,
+.breadcrumb-nav-list-item::after { color: var(--neoenchants-muted); }
+.search-input::placeholder, .search-label { color: var(--neoenchants-muted); }
+.main-content {
+  .highlight, pre.highlight, code, .highlight span { color: var(--neoenchants-text); }
+  .highlight {
+    .s, .s2, .s1, .nt, .na, .nl { color: var(--neoenchants-accent); }
+    .kd, .kn, .k, .kc, .mi, .mf { color: var(--neoenchants-accent-2); }
+    .p, .o { color: var(--neoenchants-heading); }
+    .c1, .c { color: var(--neoenchants-muted); }
+  }
+}
+.main-content .table-wrapper { border-color: var(--neoenchants-border); }
+.main-content .table-wrapper th { color: var(--neoenchants-heading); }
+.main-content .table-wrapper td:first-child code:only-of-type { overflow-wrap: anywhere; }
+.side-bar, .main-header, .site-header, .site-footer { border-color: var(--neoenchants-border); }
+.side-bar + .main .main-header { background-color: var(--neoenchants-surface-2); }
+.main-content h1, .main-content :not(pre) > code { overflow-wrap: anywhere; }
+.main-content .table-wrapper { overflow-x: auto; }
+.neoenchants-ranks th, .neoenchants-ranks td {
+  min-width: 2.75rem;
+  padding-inline: 0.5rem;
+  text-align: center;
+}
+.neoenchants-ranks th:first-child, .neoenchants-ranks td:first-child {
+  min-width: 7.5rem;
+  text-align: left;
+}
+
+@media (max-width: 40rem) {
+  .neoenchants-a11y-controls { gap: 0.5rem; }
+  .neoenchants-a11y-btn, .neoenchants-a11y-select { min-height: 2.75rem; }
+  .main-content .btn { max-width: 100%; white-space: normal; }
+}

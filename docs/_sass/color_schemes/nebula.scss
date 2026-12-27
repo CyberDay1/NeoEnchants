@@ -1,0 +1,30 @@
+$nebula-bg:            #130f1d;
+$nebula-surface:       #211831;
+$nebula-surface-alt:   #191326;
+$nebula-border:        #4b3963;
+$nebula-text:          #e7dff4;
+$nebula-heading:       #fff7ff;
+$nebula-muted:         #c8b6df;
+$nebula-subtle:        #b39ecb;
+$nebula-accent:        #a8f5e8;
+$nebula-accent-2:      #cda6ff;
+
+$body-background-color:     $nebula-bg;
+$sidebar-color:             $nebula-surface-alt;
+$search-background-color:   $nebula-surface-alt;
+$table-background-color:    $nebula-surface;
+$code-background-color:     $nebula-surface;
+$feedback-color:            darken($nebula-surface-alt, 2%);
+
+$body-text-color:           $nebula-text;
+$body-heading-color:        $nebula-heading;
+$nav-child-link-color:      $nebula-muted;
+$search-result-preview-color: $nebula-subtle;
+
+$link-color:                $nebula-accent;
+$btn-primary-color:         $nebula-accent;
+$base-button-color:         #33274b;
+
+$border-color:              $nebula-border;
+
+$code-linenumber-color:     $nebula-subtle;

@@ -1,0 +1,9 @@
+{ "replace": false, "values": [
+  "neoenchants:vein_mine", "neoenchants:lumberjack", "neoenchants:smelter", "neoenchants:ender_pull",
+  "neoenchants:harvester", "neoenchants:intuition", "neoenchants:cavesight", "neoenchants:soft_step",
+  "neoenchants:cultivator", "neoenchants:preservation", "neoenchants:wayback", "neoenchants:flock",
+  "neoenchants:short_grip", "neoenchants:brace",
+  "neoenchants:concussion", "neoenchants:recall", "neoenchants:sure_grip", "neoenchants:airbrake",
+  "neoenchants:mooring", "neoenchants:air_reserves",
+  "neoenchants:bulwark", "neoenchants:heel", "neoenchants:retreat", "neoenchants:smothering"
+] }

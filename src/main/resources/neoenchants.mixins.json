@@ -1,0 +1,39 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.cyberday1.neoenchants.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "AirReservesMixin",
+    "AirbrakeMixin",
+    "AnvilLimitsMixin",
+    "BraceMixin",
+    "BulwarkMixin",
+    "CompassItemMixin",
+    "ConcussionMixin",
+    "CrossbowItemMixin",
+    "CultivatorMixin",
+    "DragonExperienceMixin",
+    "DropEventsMixin",
+    "EnchantCommandMixin",
+    "EnchantmentTagsMixin",
+    "FlockMixin",
+    "GrindstoneMenuMixin",
+    "HappyGhastMixin",
+    "ItemEntityAccessor",
+    "MobExperienceMixin",
+    "PlayerDataMixin",
+    "PreservationMixin",
+    "PreservedWeaponMixin",
+    "RavagerMixin",
+    "ServerPlayerGameModeMixin",
+    "ShortGripMixin",
+    "StaggerMixin",
+    "ThrownTridentMixin",
+    "TillingDropsMixin",
+    "WolfGuardMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
