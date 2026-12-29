@@ -22,14 +22,25 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+//? if >=26.2 {
+/*import net.minecraft.advancements.predicates.BlockPredicate;
+*///?} else if >=1.21.11 {
+/*import net.minecraft.advancements.criterion.BlockPredicate;
+*///?} else {
+import net.minecraft.advancements.critereon.BlockPredicate;
+//?}
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.AdventureModePredicate;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -47,6 +58,9 @@ final class ShapeTests {
 
     static void register(GameTestCatalog catalog) {
         catalog.add("shape_default_tunnel", "mid", ShapeTests::defaultTunnel);
+        catalog.add("shape_multi_tool", "mid", ShapeTests::multiTool);
+        catalog.add("shape_adventure_wear", "mid", ShapeTests::adventureWear);
+        catalog.add("shape_delayed_stale", "mid", ShapeControlTests::stale);
         catalog.add("shape_overlevels", "big", ShapeTests::overlevels);
         catalog.add("shape_narrow", "mid", ShapeTests::narrow);
         catalog.add("shape_stairs", "mid", ShapeTests::stairs);
@@ -62,6 +76,10 @@ final class ShapeTests {
         catalog.add("shape_protected_block", "mid", ShapeTests::guarded);
         catalog.add("shape_hardness", "mid", ShapeTests::hardness);
         catalog.add("shape_smelter_pull", "mid", ShapeTests::smelterAndPull);
+        catalog.add("shape_hit_face", "mid", h -> ShapeControlTests.boundary(h, false));
+        catalog.add("shape_delayed_hit_face", "mid", h -> ShapeControlTests.boundary(h, true));
+        catalog.add("shape_correlated", "empty", ShapeControlTests::correlated);
+        catalog.add("shape_throttled", "mid", ShapeControlTests::throttled);
         catalog.add("shape_persistence", "empty", ShapeControlTests::persistence);
         catalog.add("shape_command", "empty", ShapeControlTests::command);
         catalog.add("shape_scroll_input", "empty", ShapeControlTests::scrollInput);
@@ -115,6 +133,56 @@ final class ShapeTests {
     }
 
     // ---------------------------------------------------------------- shapes
+
+    /** Denied blocks cannot spend the last available extra break in a mixed Adventure preview. */
+    static void adventureWear(GameTestHelper h) {
+        withPlayer(h, p -> {
+            var at = new BlockPos(8, 6, 1);
+            var origin = h.absolutePos(at);
+            h.setBlock(at, Blocks.STONE);
+            h.setBlock(at.east(), Blocks.ANDESITE);
+            h.setBlock(at.west(), Blocks.STONE);
+            p.setGameMode(GameType.ADVENTURE);
+            stand(h, p, new BlockPos(8, 5, 0), SOUTH, 0);
+            var pick = vein(h, 1);
+            pick.setDamageValue(pick.getMaxDamage() - 3);
+            //? if >=1.21.11 {
+            /*var stone = BlockPredicate.Builder.block().of(BuiltInRegistries.BLOCK, Blocks.STONE).build();
+            var permission = new AdventureModePredicate(List.of(stone));
+            *///?} else {
+            var stone = BlockPredicate.Builder.block().of(Blocks.STONE).build();
+            var permission = new AdventureModePredicate(List.of(stone), true);
+            //?}
+            pick.set(DataComponents.CAN_BREAK, permission);
+            PlayerFixtures.hold(p, pick);
+            var plan = Tunnels.plan(p, h.getLevel(), origin, h.getBlockState(at), StoneShape.TUNNEL, 1, Direction.NORTH);
+            h.assertTrue(plan.equals(List.of(origin.west())), "permission consumed preview wear: " + plan);
+            h.assertTrue(p.gameMode.destroyBlock(origin) && h.getBlockState(at.west()).isAir()
+                && h.getBlockState(at.east()).is(Blocks.ANDESITE) && pick.getMaxDamage() - pick.getDamageValue() == 1,
+                "Adventure cut differed from preview");
+            clearWorld(h);
+        });
+    }
+
+    /** The fixture gives the golden pick both tool tags and makes diorite shovel-mineable. */
+    static void multiTool(GameTestHelper h) {
+        withPlayer(h, p -> {
+            var line = box(6, 6, 1, 10, 6, 1);
+            fill(h, line, Blocks.DIORITE);
+            stand(h, p, new BlockPos(8, 5, 0), SOUTH, 0);
+            var eye = new BlockPos(8, 6, 1);
+            var pos = h.absolutePos(eye);
+            var state = h.getBlockState(eye);
+            PlayerFixtures.hold(p, tool(h, Items.IRON_PICKAXE, ModEnchantments.VEIN_MINE, 1));
+            h.assertTrue(Tunnels.plan(p, h.getLevel(), pos, state, StoneShape.TUNNEL, 1).size() == 2, "control shape");
+            ItemStack both = tool(h, Items.GOLDEN_PICKAXE, ModEnchantments.VEIN_MINE, 1);
+            PlayerFixtures.hold(p, both);
+            h.assertTrue(Tunnels.plan(p, h.getLevel(), pos, state, StoneShape.TUNNEL, 1).isEmpty(), "drew a tunnel for a soil chain");
+            breakExisting(h, p, eye, both, null);
+            h.assertTrue(gone(h, line).size() == line.size(), "did not use the shovel chain");
+            clearWorld(h);
+        });
+    }
 
     /** A player who never chose a shape gets the 3x3, one block deeper per level, floor at their feet. Control: no Vein Mine breaks 1. */
     static void defaultTunnel(GameTestHelper h) {

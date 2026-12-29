@@ -27,7 +27,10 @@ final class TreeSaplings {
         "betternether:stalagnate_trunk", "betternether:stalagnate_seed");
 
     static void replant(BreakSession batch, Fell tree, Map<Item, Integer> dropped, Map<Item, Integer> fromLeaves) {
-        if (tree.bases.isEmpty()) {
+        // Planning includes supported leaves. Only a canopy we actually removed earns missing saplings.
+        // Explicitly trusted, itemless trunks can grow without leaves.
+        boolean requirePayment = !tree.wild && tree.cutLeaves < Tuning.LJ_MIN_LEAVES;
+        if (tree.bases.isEmpty() || requirePayment && dropped.isEmpty()) {
             return;
         }
         Item sapling = chooseSapling(batch, tree, dropped, fromLeaves);
@@ -43,12 +46,12 @@ final class TreeSaplings {
             double z = tree.bases.stream().mapToInt(BlockPos::getZ).average().orElse(0);
             tree.bases.sort(Comparator.comparingDouble(base ->
                 (base.getX() - x) * (base.getX() - x) + (base.getZ() - z) * (base.getZ() - z)));
-            batch.replants.add(new Replant.Plan(tree.bases.getFirst(), state, sapling, false, false,
+            batch.replants.add(new Replant.Plan(tree.bases.getFirst(), state, sapling, false, requirePayment,
                 List.copyOf(tree.bases.subList(1, tree.bases.size()))));
             return;
         }
         for (BlockPos base : tree.bases) {
-            batch.replants.add(new Replant.Plan(base, state, sapling, false, false));
+            batch.replants.add(new Replant.Plan(base, state, sapling, false, requirePayment));
         }
     }
 

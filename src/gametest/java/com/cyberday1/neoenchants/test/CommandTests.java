@@ -30,6 +30,7 @@ final class CommandTests {
 
     static void register(GameTestCatalog catalog) {
         catalog.add("cmd_apply_one", "empty", CommandTests::applyOne);
+        catalog.add("cmd_stack_compatibility", "empty", CommandTests::stackCompatibility);
         catalog.add("cmd_apply_all_pickaxe", "empty", CommandTests::applyAllPickaxe);
         catalog.add("cmd_apply_overlevel_preserved", "empty", CommandTests::preserveOverlevel);
         catalog.add("cmd_utilities", "empty", CommandTests::utilities);
@@ -92,6 +93,46 @@ final class CommandTests {
             h.assertTrue(level(h, p, ModEnchantments.VEIN_MINE) == 2, "lower level did not overwrite");
             run(h, p, "neoenchants apply vein_mine 4");
             h.assertTrue(level(h, p, ModEnchantments.VEIN_MINE) == 4 && count(p) == 1, "higher level did not overwrite");
+            var book = tool(h, Items.ENCHANTED_BOOK, Enchantments.EFFICIENCY, 1);
+            hold(p, book);
+            says(h, run(h, p, "neoenchants apply vein_mine 1"), "Applied Vein Mine");
+            h.assertTrue(level(h, p, ModEnchantments.VEIN_MINE) == 1 && count(p) == 2, "supported book rejected");
+            says(h, run(h, p, "neoenchants overlevel vein_mine 7"), "Applied Vein Mine");
+            h.assertTrue(level(h, p, ModEnchantments.VEIN_MINE) == 7 && count(p) == 2, "book overlevel failed");
+        });
+    }
+
+    /** Naming the same axe opts into Vein Mine and vetoes the normally supported Intuition. */
+    static void stackCompatibility(GameTestHelper h) {
+        withPlayer(h, p -> {
+            var vein = holder(h, ModEnchantments.VEIN_MINE);
+            var intuition = holder(h, ModEnchantments.INTUITION);
+            for (boolean named : new boolean[] {false, true}) {
+                var axe = CountingAxe.stack();
+                if (named) { axe.set(DataComponents.CUSTOM_NAME, Component.literal("Prospector")); }
+                h.assertTrue(!vein.value().isSupportedItem(axe) && intuition.value().isSupportedItem(axe),
+                    "fixture must be an ordinary axe by tag");
+                h.assertTrue(axe.supportsEnchantment(vein) == named && axe.supportsEnchantment(intuition) != named,
+                    "fixture did not change support with its name");
+
+                for (String command : List.of("enchant @s neoenchants:", "neoenchants apply ", "neoenchants overlevel ")) {
+                    int rank = command.contains("overlevel") ? 7 : 2;
+                    hold(p, axe.copy());
+                    String mine = run(h, p, command + "vein_mine " + rank);
+                    String xp = run(h, p, command + "intuition " + rank);
+                    h.assertTrue(level(h, p, ModEnchantments.VEIN_MINE) == (named ? rank : 0)
+                        && level(h, p, ModEnchantments.INTUITION) == (named ? 0 : rank) && count(p) == 1,
+                        command + "ignored stack support (named=" + named + "): " + mine + " / " + xp);
+                }
+
+                hold(p, axe.copy());
+                String all = run(h, p, "neoenchants apply all");
+                says(h, all, named ? "Intuition (wrong item)" : "Vein Mine (wrong item)");
+                h.assertTrue(level(h, p, ModEnchantments.VEIN_MINE) == (named ? 5 : 0)
+                    && level(h, p, ModEnchantments.INTUITION) == (named ? 0 : 4)
+                    && level(h, p, ModEnchantments.LUMBERJACK) == 2,
+                    "apply all ignored stack support (named=" + named + "): " + all);
+            }
         });
     }
 
@@ -100,7 +141,7 @@ final class CommandTests {
             for (String target : List.of("vein_mine", "all")) {
                 hold(p, tool(h, Items.IRON_PICKAXE, ModEnchantments.VEIN_MINE, 8));
                 String command = "neoenchants apply " + target;
-                says(h, run(h, p, command), "Applied", "Vein Mine");
+                says(h, run(h, p, command), "Kept Vein Mine", "stored 8, effective 8");
                 h.assertTrue(level(h, p, ModEnchantments.VEIN_MINE) == 8, target + " lowered an existing overlevel");
                 run(h, p, command + " 6");
                 h.assertTrue(level(h, p, ModEnchantments.VEIN_MINE) == 8, target + " allowed an overlevel");

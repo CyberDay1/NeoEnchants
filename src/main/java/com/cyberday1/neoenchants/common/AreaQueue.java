@@ -5,8 +5,11 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.SequencedMap;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.event.level.BlockEvent;
 
 /** One round-robin queue per server for large tree, mining and harvest operations. */
 public final class AreaQueue {
@@ -44,6 +47,30 @@ public final class AreaQueue {
         return jobs != null && jobs.containsKey(player);
     }
 
+    /** State equality cannot distinguish a player's newly placed ore from the ore in an earlier plan. */
+    public static void placed(BlockEvent.EntityPlaceEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel level) || event.isCanceled()) { return; }
+        if (event instanceof BlockEvent.EntityMultiPlaceEvent multi) {
+            for (var change : multi.getReplacedBlockSnapshots()) {
+                invalidate(level, change.getPos());
+            }
+        } else {
+            invalidate(level, event.getPos());
+        }
+    }
+
+    private static void invalidate(ServerLevel level, BlockPos pos) {
+        var jobs = QUEUES.get(level.getServer());
+        if (jobs != null) {
+            for (AreaJob job : jobs.values()) {
+                if (job.cut.level == level) { job.invalidate(pos); }
+            }
+        }
+        // An instant cut can also trigger a placement from a callback.
+        BreakSession active = Sessions.current();
+        if (active != null && active.level == level && active.job != null) { active.job.invalidate(pos); }
+    }
+
     public static void tick(MinecraftServer server) {
         var jobs = QUEUES.get(server);
         if (jobs == null) { return; }
@@ -62,7 +89,9 @@ public final class AreaQueue {
             remaining -= job.advance(quota, now + share);
             // A mod callback may have logged the player out during a break or pickup.
             if (jobs.remove(entry.getKey(), job)) {
-                if (job.done()) {
+                if (job.cancelled()) {
+                    ShapeSetting.stopped(entry.getKey());
+                } else if (job.done()) {
                     ShapeSetting.busy(entry.getKey(), false);
                 } else {
                     jobs.putLast(entry.getKey(), job);
@@ -76,6 +105,8 @@ public final class AreaQueue {
     }
 
     public static void cancel(ServerPlayer player) {
+        BreakSession active = Sessions.current();
+        if (active != null && active.player == player && active.job != null) { active.job.cancel(); }
         var jobs = QUEUES.get(Mc.serverLevel(player).getServer());
         if (jobs == null) { return; }
         var job = jobs.remove(player);
@@ -84,7 +115,7 @@ public final class AreaQueue {
         }
         if (job != null) {
             job.cancel();
-            ShapeSetting.busy(player, false);
+            ShapeSetting.stopped(player);
         }
     }
 

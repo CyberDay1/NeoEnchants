@@ -6,7 +6,6 @@ import com.cyberday1.neoenchants.common.Lumberjack.Scan;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.IntSummaryStatistics;
@@ -39,7 +38,7 @@ final class GiantTree {
             && tree.wood.test(scan.state(n)), Tuning.LJ_BIG_SCAN, all)) {
             return "too much wood to scan";
         }
-        Map<BlockPos, Integer> resting = new LinkedHashMap<>();
+        List<BlockPos> resting = new ArrayList<>();
         String obstruction = checkNeighbours(scan, origin, all, resting);
         if (obstruction != null) {
             return obstruction;
@@ -51,22 +50,12 @@ final class GiantTree {
         Deque<BlockPos> open = new ArrayDeque<>();
         Deque<BlockPos> buildFrontier = new ArrayDeque<>();
         int stumpCount = 0;
-        for (BlockPos g : resting.keySet()) {
-            if (stumpOf.containsKey(g)) {
-                continue;
-            }
-            Set<BlockPos> low = new LinkedHashSet<>();
-            Lumberjack.flood(g, n -> n.getY() <= g.getY() + Tuning.LJ_STUMP_HEIGHT && all.contains(n), Integer.MAX_VALUE, low);
-            // Many small stumps can share a crown. Intersect from the smaller side and preserve the
-            // original resting-log order, which breaks ties when two stumps compete for the same wood.
-            List<BlockPos> feet = low.size() < resting.size()
-                ? low.stream().filter(resting::containsKey).sorted(Comparator.comparingInt(resting::get)).toList()
-                : resting.keySet().stream().filter(low::contains).toList();
+        for (Base base : bases(all, resting)) {
             List<List<BlockPos>> trunks = new ArrayList<>();
-            String build = groupTrunks(scan, low, feet, all, trunks);
+            String build = groupTrunks(scan, base.wood, base.feet, all, trunks);
             if (build != null) {
                 builds.put(stumpCount, build);
-                trunks = List.of(feet);
+                trunks = List.of(base.feet);
             }
             for (List<BlockPos> trunk : trunks) {
                 for (BlockPos p : trunk) {
@@ -86,6 +75,73 @@ final class GiantTree {
         return fits ? null : "over the log cap";
     }
 
+    /** A connected patch of low wood. A higher ground contact can join several patches on a slope. */
+    private static final class Base {
+        private Base parent = this;
+        final List<BlockPos> rim = new ArrayList<>();
+        final List<BlockPos> wood = new ArrayList<>();
+        final List<BlockPos> feet = new ArrayList<>();
+
+        Base owner() {
+            Base b = this;
+            while (b.parent != b) {
+                b.parent = b.parent.parent;
+                b = b.parent;
+            }
+            return b;
+        }
+    }
+
+    /**
+     * Visit each low log's neighbours once, including on tiered terrain. Two overlapping floods are nested:
+     * if a new foot reaches an older patch, its ceiling must be higher or the old flood would have found
+     * that foot. Join the whole patch and resume only the upward edges skipped at the old ceiling.
+     */
+    private static Collection<Base> bases(Set<BlockPos> all, List<BlockPos> resting) {
+        Map<BlockPos, Base> visited = new HashMap<>();
+        Deque<BlockPos> open = new ArrayDeque<>();
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (BlockPos foot : resting) {
+            if (visited.containsKey(foot)) { continue; }
+            int ceiling = foot.getY() + Tuning.LJ_STUMP_HEIGHT;
+            Base base = new Base();
+            visited.put(foot, base);
+            open.add(foot);
+            while (!open.isEmpty()) {
+                BlockPos p = open.poll();
+                boolean resumed = visited.get(p) != base;
+                boolean atCeiling = p.getY() == ceiling;
+                if (atCeiling) { base.rim.add(p); }
+                for (BlockPos d : Areas.N26) {
+                    if (atCeiling && d.getY() > 0 || resumed && d.getY() <= 0) { continue; }
+                    cursor.setWithOffset(p, d);
+                    if (!all.contains(cursor)) { continue; }
+                    Base prior = visited.get(cursor);
+                    if (prior == null) {
+                        BlockPos next = cursor.immutable();
+                        visited.put(next, base);
+                        open.add(next);
+                    } else if (prior != base) {
+                        Base owner = prior.owner();
+                        if (owner != base) {
+                            owner.parent = base;
+                            open.addAll(owner.rim);
+                        }
+                    }
+                }
+            }
+        }
+        // Keep the original contact order for ties and seed each foot exactly once, under its final owner.
+        Set<Base> groups = new LinkedHashSet<>();
+        for (BlockPos foot : resting) {
+            Base base = visited.get(foot).owner();
+            groups.add(base);
+            base.feet.add(foot);
+        }
+        visited.forEach((p, base) -> base.owner().wood.add(p));
+        return groups;
+    }
+
     /** Give possible builds first claim. Then each log goes to the nearest stump along the wood. */
     private static void assignWood(Deque<BlockPos> open, Deque<BlockPos> buildFrontier,
                                    Set<BlockPos> all, Map<BlockPos, Integer> stumpOf) {
@@ -103,7 +159,7 @@ final class GiantTree {
 
     /** Reject building materials against the wood and record ground contacts in traversal order. */
     private static @Nullable String checkNeighbours(Scan scan, BlockPos origin, Set<BlockPos> all,
-                                                    Map<BlockPos, Integer> resting) {
+                                                    List<BlockPos> resting) {
         for (BlockPos p : all) {
             if (radius(origin, p) > Tuning.LJ_BIG_RADIUS) {
                 return "wood extends beyond the scan radius";
@@ -122,7 +178,7 @@ final class GiantTree {
                 }
             }
             if (scan.state(p.below()).is(Lumberjack.GROUND)) {
-                resting.put(p, resting.size());
+                resting.add(p);
             }
         }
         return null;
@@ -132,7 +188,7 @@ final class GiantTree {
      * Sorts {@code feet} by trunk into {@code out}, or says why they aren't roots. A trunk is a compact group of tall
      * columns, or the middle of {@code low} if none is tall. Everything further out has to be low.
      */
-    private static @Nullable String groupTrunks(Scan scan, Set<BlockPos> low, List<BlockPos> feet,
+    private static @Nullable String groupTrunks(Scan scan, List<BlockPos> low, List<BlockPos> feet,
                                                  Set<BlockPos> all, List<List<BlockPos>> out) {
         Map<BlockPos, Integer> heights = new LinkedHashMap<>();
         Set<BlockPos> tall = new LinkedHashSet<>(); // at y 0

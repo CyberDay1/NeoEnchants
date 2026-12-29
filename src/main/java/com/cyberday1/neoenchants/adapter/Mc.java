@@ -38,6 +38,16 @@ public final class Mc {
         //?}
     }
 
+    /** Explicit player preferences need a private readout even with chat or command feedback disabled. */
+    public static boolean needsOverlay(ServerPlayer player) {
+        if (player.getChatVisibility() == net.minecraft.world.entity.player.ChatVisiblity.HIDDEN) { return true; }
+        //? if >=1.21.11 {
+        /*return !player.level().getGameRules().get(net.minecraft.world.level.gamerules.GameRules.SEND_COMMAND_FEEDBACK);
+        *///?} else {
+        return !player.serverLevel().getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_SENDCOMMANDFEEDBACK);
+        //?}
+    }
+
     /** Permission level 2. */
     public static java.util.function.Predicate<net.minecraft.commands.CommandSourceStack> gamemaster() {
         //? if >=26.4 {

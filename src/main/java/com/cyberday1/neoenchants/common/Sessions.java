@@ -21,12 +21,21 @@ public final class Sessions {
         final BreakSession session;
         final BlockPos pos;
         final boolean free;
+        final @Nullable BlockState expected;
         boolean removed;
 
-        Attempt(BreakSession session, BlockPos pos, boolean free) {
+        Attempt(BreakSession session, BlockPos pos, boolean free, @Nullable BlockState expected) {
             this.session = session;
             this.pos = pos.immutable();
             this.free = free;
+            this.expected = expected;
+        }
+
+        boolean valid(boolean beforeWear) {
+            if (expected == null) { return true; }
+            if (beforeWear && !free && (!session.level.isLoaded(pos)
+                || expected.getDestroySpeed(session.level, pos) > 0 && !Areas.toolOk(session))) { return false; }
+            return session.job.validTarget(pos, expected);
         }
     }
 
@@ -45,6 +54,10 @@ public final class Sessions {
     /** Only calls by the same player in the same level share rewards. Suspend capture for fake players. */
     public static boolean wrapBreak(ServerPlayer player, BlockPos pos, BooleanSupplier original) {
         Attempt parent = ACTIVE.get();
+        if (parent != null && parent.expected != null && parent.session.player == player && parent.pos.equals(pos)) {
+            // An invalidated extra must never turn into a new manual break in another dimension.
+            return parent.valid(true) && original.getAsBoolean();
+        }
         ServerLevel level = Mc.serverLevel(player);
         if (parent != null && parent.session.player == player && parent.session.level == level) {
             return original.getAsBoolean();
@@ -64,7 +77,7 @@ public final class Sessions {
 
     private static boolean run(ServerPlayer player, ServerLevel level, BlockPos pos, BooleanSupplier original) {
         BreakSession s = new BreakSession(player, level, pos, level.getBlockState(pos), player.getMainHandItem());
-        Attempt origin = new Attempt(s, pos, false);
+        Attempt origin = new Attempt(s, pos, false, null);
         ACTIVE.set(origin);
         try {
             boolean accepted = original.getAsBoolean();
@@ -107,9 +120,17 @@ public final class Sessions {
         return a != null && a.free && a.session.player == player && a.pos.equals(pos);
     }
 
-    static boolean breakAt(BreakSession s, BlockPos pos, boolean free) {
+    /** Guard only this job's own extra break. Ordinary and unrelated nested breaks keep vanilla semantics. */
+    public static boolean allowExtra(ServerPlayer player, BlockPos pos, boolean canHarvest, boolean beforeWear) {
+        Attempt a = ACTIVE.get();
+        return a == null || a.expected == null || a.session.player != player || !a.pos.equals(pos)
+            || canHarvest && a.valid(beforeWear);
+    }
+
+    static boolean breakAt(BreakSession s, BlockPos pos, BlockState state, boolean free) {
         Attempt parent = ACTIVE.get();
-        Attempt next = new Attempt(s, pos, free);
+        Attempt next = new Attempt(s, pos, free, state);
+        if (!next.valid(true)) { return false; }
         ACTIVE.set(next);
         try {
             return s.player.gameMode.destroyBlock(pos) && next.removed;
@@ -122,9 +143,24 @@ public final class Sessions {
         }
     }
 
-    /** Keep ownership and setNeverPickUp restrictions on the original entity. Ordinary drops have a brief delay. */
+    /** A listener may already have spawned or collected the drop without removing it from the event. */
+    static boolean settled(ItemEntity drop) {
+        return drop.isRemoved() || drop.isAddedToLevel() || drop.getItem().isEmpty();
+    }
+
+    /** Only a fresh, ordinary entity can safely be replaced by a stack or offered for immediate pickup. */
     static boolean transferable(ItemEntity drop) {
-        return drop.getTarget() == null && ((ItemEntityAccessor) drop).neoenchants$pickupDelay() != Short.MAX_VALUE;
+        int delay = ((ItemEntityAccessor) drop).neoenchants$pickupDelay();
+        return (delay == 0 || delay == 10) && drop.getClass() == ItemEntity.class
+            && drop.getTarget() == null && ((ItemEntityAccessor) drop).neoenchants$thrower() == null
+            && drop.getAge() == 0 && drop.lifespan == drop.getItem().getEntityLifespan(drop.level())
+            && !drop.hasCustomName() && !drop.isNoGravity() && !drop.isInvulnerable() && !drop.isCurrentlyGlowing()
+            //? if >=1.21.11 {
+            /*&& drop.entityTags().isEmpty()
+            *///?} else {
+            && drop.getTags().isEmpty()
+            //?}
+            && !drop.hasAttachments() && drop.getPersistentData().isEmpty();
     }
 
     /** Called after the last drop listener, before NeoForge spawns accepted drops and experience. */
@@ -132,9 +168,16 @@ public final class Sessions {
         BreakSession s = current();
         if (s == null || s.level != event.getLevel()) { return; }
         if (event.getBreaker() != null && event.getBreaker() != s.player) { return; }
-        event.getDrops().removeIf(drop -> transferable(drop)
-            && captureItem(s.level, event.getPos(), event.getState(), drop.getItem()));
-        if (event.getDroppedExperience() > 0) {
+        Pipeline.Effects effects = Pipeline.effects(s);
+        event.getDrops().removeIf(drop -> {
+            if (settled(drop)) { return true; }
+            if (!effects.collectItems() || drop.level() != s.level || !transferable(drop)) { return false; }
+            if (!captureItem(s.level, event.getPos(), event.getState(), drop.getItem())) { return false; }
+            // A callback can leave more than one reference to the same entity in the list.
+            drop.discard();
+            return true;
+        });
+        if ((effects.collectItems() || effects.intuition() > 0) && event.getDroppedExperience() > 0) {
             s.blockXp += event.getDroppedExperience();
             event.setDroppedExperience(0);
         }

@@ -20,13 +20,13 @@ final class Harvester {
 
     private Harvester() {}
 
-    static void run(BreakSession s, int rank, boolean busy) {
+    static void run(BreakSession s, int rank, boolean single) {
         BlockState o = s.originState;
         IntegerProperty age = age(o);
         if (age == null || !mature(o, age)) { return; } // immature: only itself, no replant
-        // A second manual break still pays for its own replant while an earlier field finishes.
+        // Precision and a second manual break during a queued harvest both retain the origin replant.
         s.replants.add(replant(s.origin, o, age));
-        if (busy || Areas.toolLeft(s) < 1) { return; }
+        if (single || Areas.toolLeft(s) < 1) { return; }
         boolean mixed = rank >= 2;
         Predicate<BlockState> matches = mixed ? st -> st.is(TAG) : st -> st.is(o.getBlock());
         int cap = Tuning.HARVEST_CAP + 64 * Math.clamp(rank - 2, 0, 2);
@@ -59,6 +59,7 @@ final class Harvester {
             this.targets = targets;
             this.remaining = remaining;
             this.mixed = mixed;
+            for (Target target : targets) { expect(target.pos(), target.state()); }
         }
 
         @Override boolean complete() {
@@ -70,12 +71,12 @@ final class Harvester {
             Target target = targets.removeFirst();
             BlockPos p = target.pos();
             BlockState st = target.state();
-            if (!st.is(TAG) || !s.level.isLoaded(p) || s.level.getBlockState(p) != st) { return true; }
+            if (expected(p) != st || !st.is(TAG) || !s.level.isLoaded(p) || s.level.getBlockState(p) != st) { return true; }
             // A mixed field can still have crops that cost no wear.
             float hardness = st.getDestroySpeed(s.level, p);
             if (hardness < 0) { return true; }
             if (hardness > 0 && !Areas.toolOk(s)) { return mixed; }
-            if (Areas.breakAt(s, p, x -> x == st, false)) {
+            if (Areas.breakAt(s, p, x -> x == st && Areas.harvestable(s, p, x), false)) {
                 s.replants.add(replant(p, st, target.age()));
                 remaining--;
             }

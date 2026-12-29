@@ -5,6 +5,7 @@ import com.cyberday1.neoenchants.client.BookModels;
 import com.cyberday1.neoenchants.client.ShapeClient;
 import com.cyberday1.neoenchants.common.preview.OutlineSetting;
 import com.cyberday1.neoenchants.common.preview.ShapePreview;
+import java.util.function.ToDoubleFunction;
 import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
@@ -48,8 +49,31 @@ public final class NeoEnchantsNeoForgeClient {
         return ShapePreview.ready() && ShapePreview.supports(connection);
     }
 
+    // NeoForge added accumulated steps partway through the 26.1 and 26.2 lines.
+    // Older events expose only raw deltas, so use the dominant axis on those builds.
+    private static final ToDoubleFunction<InputEvent.MouseScrollingEvent> STEP_X =
+        axis("getAccumulatedScrollX", InputEvent.MouseScrollingEvent::getScrollDeltaX);
+    private static final ToDoubleFunction<InputEvent.MouseScrollingEvent> STEP_Y =
+        axis("getAccumulatedScrollY", InputEvent.MouseScrollingEvent::getScrollDeltaY);
+
+    private static ToDoubleFunction<InputEvent.MouseScrollingEvent> axis(
+            String name, ToDoubleFunction<InputEvent.MouseScrollingEvent> fallback) {
+        try {
+            var method = InputEvent.MouseScrollingEvent.class.getMethod(name);
+            return event -> {
+                try {
+                    return ((Number) method.invoke(event)).doubleValue();
+                } catch (ReflectiveOperationException inaccessible) {
+                    return fallback.applyAsDouble(event);
+                }
+            };
+        } catch (NoSuchMethodException missing) {
+            return fallback;
+        }
+    }
+
     private static void onScroll(InputEvent.MouseScrollingEvent e) {
         Minecraft client = Minecraft.getInstance();
-        ShapePreview.handleScroll(client.player, client.getConnection(), e.getScrollDeltaX(), e.getScrollDeltaY(), e);
+        ShapePreview.handleScroll(client.player, client.getConnection(), STEP_X.applyAsDouble(e), STEP_Y.applyAsDouble(e), e);
     }
 }

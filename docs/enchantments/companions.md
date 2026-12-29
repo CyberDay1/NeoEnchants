@@ -29,7 +29,9 @@ The wolf can still fight right at the eight-block boundary. If you're dead or in
 
 At **25% armor durability or less**, your wolf drops its target and refuses new fights, even inside Heel's range. If it's at least 3 blocks away, it tries to return to within 2 blocks of you. It respects sit orders and the usual restrictions on leashed or riding wolves.
 
-Sit your wolf down and use armadillo scutes to repair its armor above 25%. Shearing off intact armor also ends Retreat. If a hit breaks the armor, the wolf keeps retreating until you equip replacement armor.
+Sit your wolf down and use armadillo scutes to repair its armor above 25%. Shearing off intact armor also ends Retreat. If a hit breaks armor with Retreat, the wolf keeps retreating until you equip a replacement. A new set without Retreat clears the old order even if it breaks on the very next hit.
+
+During a blast, [Bulwark](combat.md#bulwark) can reduce the wear on your wolf's armor. Keep the wolf inside the cone behind your shield.
 
 ---
 

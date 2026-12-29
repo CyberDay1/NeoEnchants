@@ -14,12 +14,14 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomModelData;
@@ -27,8 +29,14 @@ import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.Enchantments;
 //? if >=1.21.11 {
 /*import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.client.renderer.item.TrackingItemStackRenderState;
+import net.minecraft.world.item.component.TooltipDisplay;
 *///?} else {
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.util.Unit;
+import net.neoforged.neoforge.client.ClientHooks;
 //?}
 
 /** Compare the actual inventory sprites after Minecraft renders them, including the fallback cases. */
@@ -53,6 +61,7 @@ final class BookPreviewTest extends Screen {
 
         var sharpness = Mc.enchantment(level, Enchantments.SHARPNESS).orElseThrow();
         var vein = Mc.enchantment(level, ModEnchantments.VEIN_MINE).orElseThrow();
+        displayContexts(true);
         var mixed = book(vein, 1);
         mixed.enchant(sharpness, 1);
         var multiple = book(vein, 1);
@@ -69,6 +78,91 @@ final class BookPreviewTest extends Screen {
         fallback("Vanilla + Neo", book(sharpness, 1), mixed);
         fallback("Neo + Neo", book(sharpness, 1), multiple);
         fallback("Custom data", book(sharpness, 1), custom);
+
+        var mystery = book(vein, 1);
+        var hidden = book(vein, 1);
+        //? if >=26.4 {
+        /*hidden.set(DataComponents.TOOLTIP_DISPLAY, new TooltipDisplay(true, true, new java.util.LinkedHashSet<>()));
+        *///?} else if >=1.21.11 {
+        /*hidden.set(DataComponents.TOOLTIP_DISPLAY, new TooltipDisplay(true, new java.util.LinkedHashSet<>()));
+        *///?} else {
+        hidden.set(DataComponents.HIDE_TOOLTIP, Unit.INSTANCE);
+        //?}
+        //? if >=1.21.11 {
+        /*mystery.set(DataComponents.TOOLTIP_DISPLAY, TooltipDisplay.DEFAULT.withHidden(DataComponents.STORED_ENCHANTMENTS, true));
+        *///?} else {
+        mystery.set(DataComponents.STORED_ENCHANTMENTS, mystery.get(DataComponents.STORED_ENCHANTMENTS).withTooltip(false));
+        //?}
+        fallback("Hidden tooltip", mystery, hidden);
+    }
+
+    /** Check the actual selected models outside the inventory, with the enchanted glint enabled. */
+    private static void displayContexts(boolean covers) {
+        var level = Minecraft.getInstance().player.level();
+        var vein = book(Mc.enchantment(level, ModEnchantments.VEIN_MINE).orElseThrow(), 1);
+        var vanilla = book(Mc.enchantment(level, Enchantments.SHARPNESS).orElseThrow(), 1);
+        vein.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+        vanilla.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+        var before = vein.copy();
+        expectModel(vein, covers ? "vein_mine" : null);
+        for (var context : List.of(ItemDisplayContext.GUI, ItemDisplayContext.FIRST_PERSON_RIGHT_HAND,
+                ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, ItemDisplayContext.GROUND, ItemDisplayContext.FIXED)) {
+            if (model(vein, context).equals(model(vanilla, context)) == covers) {
+                throw new AssertionError("Unexpected book model in " + context + " with covers=" + covers);
+            }
+        }
+        if (!vein.hasFoil() || !ItemStack.matches(before, vein)) {
+            throw new AssertionError("Selecting the cover changed the book or its glint");
+        }
+    }
+
+    private static Object model(ItemStack stack, ItemDisplayContext context) {
+        var client = Minecraft.getInstance();
+        //? if >=1.21.11 {
+        /*var state = new TrackingItemStackRenderState();
+        client.getItemModelResolver().updateForTopItem(state, stack, context, client.level, client.player, 0);
+        var identity = (List<?>) state.getModelIdentity();
+        if (state.isEmpty() || !identity.contains(ItemStackRenderState.FoilType.STANDARD)) {
+            throw new AssertionError("Missing book or enchanted glint in " + context);
+        }
+        return identity;
+        *///?} else {
+        var model = client.getItemRenderer().getModel(stack, client.level, client.player, 0);
+        if (model == client.getModelManager().getMissingModel()) { throw new AssertionError("Missing book in " + context); }
+        return ClientHooks.handleCameraTransforms(new PoseStack(), model, context, false);
+        //?}
+    }
+
+    static boolean loading() {
+        //? if >=26.2 {
+        /*return Minecraft.getInstance().gui.overlay() != null;
+        *///?} else {
+        return Minecraft.getInstance().getOverlay() != null;
+        //?}
+    }
+
+    /** Optional, unselected fixture pack replacing minecraft:models/item/enchanted_book.json. */
+    static CompletableFuture<Void> checkPack() {
+        String id = System.getProperty("neoenchants.test.bookPack");
+        if (id == null) return CompletableFuture.completedFuture(null);
+        var client = Minecraft.getInstance();
+        var packs = client.getResourcePackRepository();
+        displayContexts(true);
+        if (!packs.addPack(id)) { throw new AssertionError("Expected an available, unselected book test pack " + id); }
+        CompletableFuture<Void> loaded;
+        try {
+            // Opens the selected pack list synchronously. Restore the selection before returning to the game loop.
+            loaded = client.reloadResourcePacks();
+        } finally {
+            packs.removePack(id);
+        }
+        // Always restore the active resources before surfacing a failed assertion. Do not save options.
+        return loaded.thenRun(() -> displayContexts(false)).handle((unused, failure) -> failure)
+            .thenCompose(failure -> client.reloadResourcePacks().thenRun(() -> {
+                if (failure != null) throw new CompletionException(failure);
+                displayContexts(true);
+                LogUtils.getLogger().info("NEOENCHANTS_BOOK_RELOAD_PASS {} and original pack selection", id);
+            }));
     }
 
     private static ItemStack book(Holder<Enchantment> enchantment, int level) {
@@ -108,7 +202,7 @@ final class BookPreviewTest extends Screen {
     }
 
     private int x(int index) { return (width - 420) / 2 + 7 + (index % 3) * 140; }
-    private int y(int index) { return (height - 240) / 2 + 24 + (index / 3) * 23; }
+    private int y(int index) { return (height - 240) / 2 + 22 + (index / 3) * 22; }
 
     @Override
     //? if >=26.4 {

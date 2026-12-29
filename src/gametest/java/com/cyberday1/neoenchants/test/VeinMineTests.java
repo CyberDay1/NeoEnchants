@@ -85,7 +85,8 @@ final class VeinMineTests {
                 int expect = lvl == 0 ? 1 : Tuning.VEIN_CAPS[lvl - 1];
                 int broken = cube.size() - countIs(h, cube, Blocks.IRON_ORE);
                 h.assertTrue(broken == expect, "level " + lvl + ": broke " + broken + ", expected " + expect);
-                h.assertTrue(r.sessions() == 1 && r.pre().count(Items.RAW_IRON) == expect, "level " + lvl + ": buffer " + r.pre().count(Items.RAW_IRON));
+                h.assertTrue(r.sessions() == 1 && r.pre().count(Items.RAW_IRON) == (lvl == 0 ? 0 : expect),
+                    "level " + lvl + ": buffer " + r.pre().count(Items.RAW_IRON));
                 h.assertTrue(world(h, Items.RAW_IRON) == expect && inv(p, Items.RAW_IRON) == 0, "level " + lvl + ": world " + world(h, Items.RAW_IRON));
                 h.assertTrue(damage(p) == expect, "level " + lvl + ": damage " + damage(p));
                 double maxBroken = 0;

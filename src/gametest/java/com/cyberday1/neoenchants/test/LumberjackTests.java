@@ -39,6 +39,8 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.stats.Stats;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -68,10 +70,14 @@ final class LumberjackTests {
         catalog.add("lj_cherry", "big", h -> tree(h, "cherry", Blocks.GRASS_BLOCK, Blocks.CHERRY_LOG, 1, Blocks.CHERRY_SAPLING, false));
         catalog.add("lj_azalea", "big", h -> tree(h, "azalea_tree", Blocks.GRASS_BLOCK, Blocks.OAK_LOG, 1, null, false));
         catalog.add("lj_merged_canopy", "big", LumberjackTests::mergedCanopy);
+        catalog.add("lj_borrowed_canopy", "big", TreeSaplingTests::borrowed);
+        catalog.add("lj_partial_canopy", "big", TreeSaplingTests::partial);
+        catalog.add("lj_vetoed_canopy", "big", TreeSaplingTests::vetoed);
         catalog.add("lj_log_house", "big", LumberjackBuildSafetyTests::logHouse);
         catalog.add("lj_tree_touching_build", "big", LumberjackBuildSafetyTests::touchingBuild);
         catalog.add("lj_grounded_post", "big", LumberjackBuildSafetyTests::groundedPost);
         catalog.add("lj_axe_wear", "mid", LumberjackTests::axeWear);
+        catalog.add("lj_mining_hooks", "mid", LumberjackTests::miningHooks);
         catalog.add("lj_level_two_tree", "big", LumberjackTests::levelTwoTree);
         catalog.add("lj_level_two_wear", "mid", LumberjackTests::levelTwoWear);
         catalog.add("lj_mangrove_place_veto", "mid", LumberjackTests::mangroveVeto);
@@ -80,6 +86,7 @@ final class LumberjackTests {
         catalog.add("lj_big_tree", "big", h -> GiantTreeTests.bigTree(h, 2));
         catalog.add("lj_big_tree_partway", "big", h -> GiantTreeTests.bigTree(h, 6));
         catalog.add("lj_big_trees_merged", "big", GiantTreeTests::bigMerged);
+        catalog.add("lj_big_tree_tiers", "big", GiantTreeTests::tiered);
         catalog.add("lj_big_shared_boundary", "big", GiantTreeTests::sharedBoundary);
         catalog.add("lj_big_scan_edge", "long", GiantTreeTests::scanEdge);
         catalog.add("lj_big_replant_fallback", "big", GiantTreeTests::replantFallback);
@@ -88,6 +95,7 @@ final class LumberjackTests {
         catalog.add("lj_big_tree_builds", "big", GiantTreeTests::bigBuilds);
         catalog.add("lj_big_tree_bridge", "big", GiantTreeTests::bigBridge);
         catalog.add("lj_worldgen_only_trunk", "big", LumberjackBuildSafetyTests::worldgenOnly);
+        catalog.add("lj_itemless_species", "big", LumberjackBuildSafetyTests::itemlessSpecies);
         catalog.add("lj_sneak_smelter", "big", LumberjackTests::sneakSmelter);
     }
 
@@ -215,17 +223,22 @@ final class LumberjackTests {
         });
     }
 
-    static void axeWear(GameTestHelper h) {
+    private static BlockPos smallOak(GameTestHelper h) {
         BlockPos cut = new BlockPos(5, 2, 5);
         h.setBlock(cut.below(), Blocks.DIRT);
+        for (int y = 0; y < 3; y++) {
+            h.setBlock(cut.above(y), Blocks.OAK_LOG);
+        }
+        for (BlockPos l : box(4, 5, 4, 6, 5, 6)) {
+            h.setBlock(l, leaf(false));
+        }
+        return cut;
+    }
+
+    static void axeWear(GameTestHelper h) {
         withPlayer(h, p -> {
             for (int left : new int[] {6, 7}) {
-                for (int y = 0; y < 3; y++) {
-                    h.setBlock(cut.above(y), Blocks.OAK_LOG);
-                }
-                for (BlockPos l : box(4, 5, 4, 6, 5, 6)) {
-                    h.setBlock(l, leaf(false));
-                }
+                BlockPos cut = smallOak(h);
                 ItemStack axe = BlockFixtures.withWear(axe(h), 2);
                 axe.setDamageValue(axe.getMaxDamage() - left);
                 Chop c = chop(h, p, cut, axe);
@@ -233,6 +246,29 @@ final class LumberjackTests {
                 h.assertTrue("felled".equals(c.report().verdict()) == enough, "wear precheck: " + c.report().verdict());
                 h.assertTrue(c.r().pre().extra().size() == (enough ? 11 : 0), "partial fell");
                 h.assertTrue(!axe.isEmpty() && axe.getMaxDamage() - axe.getDamageValue() == (enough ? 1 : 4), "incorrect axe damage");
+                clearWorld(h);
+            }
+        });
+    }
+
+    /** Three logs, nine free leaves, and at level II a free middle log. All twelve run the item hook. */
+    static void miningHooks(GameTestHelper h) {
+        withPlayer(h, p -> {
+            for (int rank : new int[] {1, 2}) {
+                ItemStack axe = CountingAxe.stack();
+                axe.enchant(EnchantmentFixtures.holder(h, ModEnchantments.LUMBERJACK), rank);
+                ItemStack spare = axe.copy();
+                p.setItemInHand(InteractionHand.OFF_HAND, spare);
+                int before = p.getStats().getValue(Stats.ITEM_USED, axe.getItem());
+                Chop c = chop(h, p, smallOak(h), axe);
+                String label = "Lumberjack " + rank + ": ";
+                h.assertTrue(c.r().pre().extra().size() == 11 && c.r().pre().count(Items.OAK_LOG) == 3,
+                    label + "expected all three logs and nine leaves");
+                h.assertTrue(CountingAxe.calls(axe) == 12, label + "mineBlock calls " + CountingAxe.calls(axe));
+                int uses = p.getStats().getValue(Stats.ITEM_USED, axe.getItem()) - before;
+                h.assertTrue(uses == 12, label + "item uses " + uses);
+                h.assertTrue(axe.getDamageValue() == (rank == 1 ? 3 : 2), label + "main-hand wear " + axe.getDamageValue());
+                h.assertTrue(spare.getDamageValue() == 12, label + "offhand wear during callbacks " + spare.getDamageValue());
                 clearWorld(h);
             }
         });

@@ -40,6 +40,15 @@ final class FlockTests {
         catalog.add("flock_caps", "mid", FlockTests::caps);
         catalog.add("flock_eligibility", "mid", FlockTests::eligibility);
         catalog.add("flock_veto", "mid", FlockTests::veto);
+        //? if <26.3 {
+        try {
+            var type = Class.forName(PlayerInteractEvent.class.getName() + "$EntityInteractSpecific")
+                .asSubclass(PlayerInteractEvent.class);
+            catalog.add("flock_specific_veto", "mid", h -> specificVeto(h, type));
+        } catch (ClassNotFoundException merged) {
+            // Newer 26.2 builds dispatch just the shared event tested above.
+        }
+        //?}
     }
 
     private static Sheep sheep(GameTestHelper h, int x, int z) {
@@ -131,6 +140,11 @@ final class FlockTests {
             use(h, p, first, MAIN_HAND, tool);
             h.assertTrue(first.isSheared() && !adult.isSheared(), "sneak chained");
             first.setSheared(false);
+            p.setShiftKeyDown(false);
+            com.cyberday1.neoenchants.common.ShapeSetting.precision(p, true);
+            use(h, p, first, MAIN_HAND, tool);
+            h.assertTrue(first.isSheared() && !adult.isSheared(), "precision chained");
+            first.setSheared(false);
             ServerPlayer fake = fakePlayer(h.getLevel());
             fake.setGameMode(GameType.SURVIVAL);
             try {
@@ -142,6 +156,32 @@ final class FlockTests {
             }
         });
     }
+
+    //? if <26.3 {
+    private static <T extends PlayerInteractEvent> void specificVeto(GameTestHelper h, Class<T> event) {
+        withPlayer(h, p -> {
+            Sheep first = sheep(h, 0, 1);
+            Sheep neighbor = sheep(h, 0, 2);
+            ItemStack tool = shears(h, 2);
+            int[] calls = {0};
+            Consumer<T> veto = e -> {
+                if (e.getEntity() == p) {
+                    calls[0]++;
+                    ((net.neoforged.bus.api.ICancellableEvent) e).setCanceled(true);
+                }
+            };
+            NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, event, veto);
+            try {
+                use(h, p, first, MAIN_HAND, tool);
+                h.assertTrue(calls[0] == 1 && first.isSheared() && !neighbor.isSheared() && tool.getDamageValue() == 1,
+                    "specific veto ignored or delivered more than once");
+            } finally {
+                NeoForge.EVENT_BUS.unregister(veto);
+                clearWorld(h);
+            }
+        });
+    }
+    //?}
 
     private static void veto(GameTestHelper h) {
         withPlayer(h, p -> {

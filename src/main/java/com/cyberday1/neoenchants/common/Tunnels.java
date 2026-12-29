@@ -19,6 +19,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -43,12 +44,18 @@ public final class Tunnels {
     static void run(BreakSession s, int level) {
         if (!Areas.toolOk(s)) { return; }
         BiPredicate<BlockPos, BlockState> match = matcher(s.player, s.level, s.origin, s.originState);
-        List<BlockPos> targets = plan(s.player, s.level, s.origin, s.originState, ShapeSetting.get(s.player), level, Integer.MAX_VALUE);
-        VeinMine.mine(s, targets, match);
+        Direction hit = ((MiningHit) s.player.gameMode).neoenchants$face(s.origin);
+        VeinMine.mine(s, match, select -> plan(s.player, s.level, s.origin, s.originState, ShapeSetting.get(s.player),
+            level, hit != null ? hit : face(s.player, s.origin), Integer.MAX_VALUE, select));
     }
 
     /** Pre-break preview of extras. With Unbreaking show the possible extent, since wear and server vetoes are unknown. */
     public static List<BlockPos> plan(Player player, Level level, BlockPos origin, BlockState originState, StoneShape shape, int enchLevel) {
+        return plan(player, level, origin, originState, shape, enchLevel, face(player, origin));
+    }
+
+    public static List<BlockPos> plan(Player player, Level level, BlockPos origin, BlockState originState,
+                                      StoneShape shape, int enchLevel, Direction hit) {
         ItemStack held = player.getMainHandItem();
         int cost = Areas.wearCost(player);
         int limit = Integer.MAX_VALUE;
@@ -63,17 +70,20 @@ public final class Tunnels {
                 if (limit == 0) { return List.of(); }
             }
         }
-        return plan(player, level, origin, originState, shape, enchLevel, limit);
+        return plan(player, level, origin, originState, shape, enchLevel, hit, limit,
+            matcher(player, level, origin, originState));
     }
 
     /** Nearest first, through broken or open cells only. */
-    private static List<BlockPos> plan(Player player, Level level, BlockPos origin, BlockState originState, StoneShape shape, int enchLevel, int limit) {
+    private static List<BlockPos> plan(Player player, Level level, BlockPos origin, BlockState originState,
+                                       StoneShape shape, int enchLevel, Direction hit, int limit,
+                                       BiPredicate<BlockPos, BlockState> match) {
         if (shape == StoneShape.OFF || enchLevel <= 0) { return List.of(); }
-        if (!originState.is(TAG) || originState.is(VeinMine.TAG) || !canHarvest(player, level, origin, originState)) {
+        if (Areas.operation(player.getMainHandItem(), originState) != Areas.Operation.TUNNEL
+            || !canHarvest(player, level, origin, originState)) {
             return List.of();
         }
-        Set<BlockPos> cells = new HashSet<>(cells(shape, enchLevel, origin, face(player, origin), player.getDirection(), feet(player)));
-        BiPredicate<BlockPos, BlockState> match = matcher(player, level, origin, originState);
+        Set<BlockPos> cells = new HashSet<>(cells(shape, enchLevel, origin, hit, player.getDirection(), feet(player)));
         List<BlockPos> out = new ArrayList<>(Math.min(cells.size(), limit));
         Deque<BlockPos> open = new ArrayDeque<>();
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
@@ -101,6 +111,8 @@ public final class Tunnels {
         float max = originState.getDestroySpeed(level, origin) * Tuning.TUNNEL_HARDNESS;
         return (pos, st) -> {
             if (!st.is(TAG) || st.is(VeinMine.TAG)) { return false; }
+            // An Adventure veto must not spend the preview's remaining durability or open a path.
+            if (!player.mayBuild() && player.blockActionRestricted(level, pos, GameType.ADVENTURE)) { return false; }
             float hard = st.getDestroySpeed(level, pos);
             return hard >= 0 && hard <= max && canHarvest(player, level, pos, st);
         };

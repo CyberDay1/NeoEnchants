@@ -50,6 +50,7 @@ final class HarvesterTests {
         catalog.add("harvester_stems_untouched", "mid", HarvesterTests::stemsUntouched);
         catalog.add("harvester_no_seed_no_replant", "mid", HarvesterTests::noSeed);
         catalog.add("harvester_place_veto", "mid", HarvesterTests::placeVeto);
+        ReplantTests.register(catalog);
         catalog.add("harvester_smelter_payment", "mid", HarvesterTests::smelterPayment);
         catalog.add("harvester_hoe_wear", "mid", HarvesterTests::hoeWear);
         catalog.add("harvester_sneak_pull", "mid", HarvesterTests::sneakPull);
@@ -122,7 +123,7 @@ final class HarvesterTests {
             plantField(h, cells, c -> wheat(young.test(c) ? 3 : 7));
             Result plain = breakExisting(h, p, origin, hoe(h, false), null);
             h.assertTrue(h.getBlockState(origin).isAir() && plain.pre().extra().isEmpty(), "control: plain hoe chained or replanted");
-            h.assertTrue(world(h, Items.WHEAT_SEEDS) == plain.pre().count(Items.WHEAT_SEEDS), "control: seed taken without Harvester");
+            h.assertTrue(plain.pre().drops().isEmpty() && world(h, Items.WHEAT_SEEDS) >= 1, "control: plain seed payout intercepted");
 
             clearWorld(h);
             BlockPos youngOrigin = cells.stream().filter(young).findFirst().orElseThrow();
@@ -325,9 +326,11 @@ final class HarvesterTests {
         withPlayer(h, p -> {
             plantField(h, row, c -> wheat(7));
             BlockPos mid = h.absolutePos(row.get(1));
+            p.getInventory().setItem(14, new ItemStack(Items.WHEAT_SEEDS, 7));
             Result r = breakExisting(h, p, row.get(0), hoe(h, true),
                 s -> s.drops.removeIf(d -> d.source().equals(mid) && d.stack().is(Items.WHEAT_SEEDS)));
             h.assertTrue(h.getBlockState(row.get(1)).isAir(), "seedless plant replanted: " + h.getBlockState(row.get(1)));
+            h.assertTrue(inv(p, Items.WHEAT_SEEDS) == 7, "replant took inventory seeds");
             h.assertTrue(h.getBlockState(row.get(0)).equals(wheat(0)) && h.getBlockState(row.get(2)).equals(wheat(0)), "outer plants not replanted");
             assertOneSeedEach(h, r, List.of(h.absolutePos(row.get(0)), h.absolutePos(row.get(2))), Items.WHEAT_SEEDS);
             clearWorld(h);
@@ -427,6 +430,8 @@ final class HarvesterTests {
             h.setBlock(row.getFirst(), wheat(7));
             r = breakExisting(h, p, row.get(1), mixed, null);
             h.assertTrue(mixed.isEmpty() && r.pre().extra().isEmpty() && h.getBlockState(row.getFirst()).equals(wheat(7)), "broken hoe still harvested");
+            h.assertTrue(h.getBlockState(row.get(1)) == pod.setValue(CocoaBlock.AGE, 0), "last-point cocoa cut lost its replant");
+            assertOneSeedEach(h, r, List.of(h.absolutePos(row.get(1))), Items.COCOA_BEANS);
             clearWorld(h);
         });
     }

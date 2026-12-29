@@ -4,6 +4,7 @@ import com.cyberday1.neoenchants.adapter.Mc;
 import com.cyberday1.neoenchants.common.EnchantmentLimits;
 import com.cyberday1.neoenchants.common.LoaderHooks;
 import com.cyberday1.neoenchants.common.ModEnchantments;
+import com.cyberday1.neoenchants.common.ShapeSetting;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -51,7 +52,8 @@ public final class Farming {
         BlockState before = level.getBlockState(origin);
         boolean roots = before.is(Blocks.ROOTED_DIRT);
         if (!roots && !soil(before)) { return use.get(); }
-        boolean expand = EXPANDING.get() == null && !player.isShiftKeyDown() && player.getAbilities().mayBuild
+        boolean expand = EXPANDING.get() == null && !player.isShiftKeyDown() && !ShapeSetting.precision(player)
+            && player.getAbilities().mayBuild
             && !level.captureBlockSnapshots && !level.restoringBlockSnapshots;
         int damage = hoe.getDamageValue();
         InteractionResult result = roots ? uproot(level, origin, use) : use.get();

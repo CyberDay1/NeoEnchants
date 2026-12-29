@@ -7,8 +7,11 @@
     "AirReservesMixin",
     "AirbrakeMixin",
     "AnvilLimitsMixin",
+    "AreaBreakGuardMixin",
     "BraceMixin",
     "BulwarkMixin",
+    "CavesightEffectAccessor",
+    "CavesightMixin",
     "CompassItemMixin",
     "ConcussionMixin",
     "CrossbowItemMixin",
@@ -21,6 +24,7 @@
     "GrindstoneMenuMixin",
     "HappyGhastMixin",
     "ItemEntityAccessor",
+    "ItemEntityPickupMixin",
     "MobExperienceMixin",
     "PlayerDataMixin",
     "PreservationMixin",
@@ -31,9 +35,13 @@
     "StaggerMixin",
     "ThrownTridentMixin",
     "TillingDropsMixin",
+    "WeaponWearMixin",
     "WolfGuardMixin"
   ],
   "injectors": {
     "defaultRequire": 1
-  }
+  },
+  "client": [
+    "ShortGripClientMixin"
+  ]
 }

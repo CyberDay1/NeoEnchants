@@ -18,8 +18,9 @@ public abstract class AnvilLimitsMixin {
     /*private static final String CALCULATE = "createResultInternal";
     *///?} else {
     private static final String CALCULATE = "createResult";
+    //?}
 
-    // Older anvils consume even an unused book on rename. Never offer that transaction.
+    // An unused book can be consumed or pass its prior-work cost to the result during a rename.
     @Inject(method = CALCULATE, at = @At("HEAD"), cancellable = true)
     private void neoenchants$protectBook(CallbackInfo ci) {
         AnvilMenu menu = (AnvilMenu) (Object) this;
@@ -31,10 +32,13 @@ public abstract class AnvilLimitsMixin {
             if (EnchantmentLimits.syncedLimit(ench) > 0) { return; }
         }
         menu.getSlot(2).set(net.minecraft.world.item.ItemStack.EMPTY);
+        //? if >=1.21.11 {
+        /*menu.setCost(0);
+        *///?} else {
         menu.setMaximumCost(0);
+        //?}
         ci.cancel();
     }
-    //?}
 
     /** Only filter the addition. Leave dormant enchantments on a repaired or renamed base item. */
     @ModifyExpressionValue(method = CALCULATE, at = @At(value = "INVOKE", ordinal = 1,

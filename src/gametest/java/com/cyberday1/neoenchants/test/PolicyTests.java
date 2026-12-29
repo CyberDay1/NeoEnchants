@@ -68,7 +68,7 @@ final class PolicyTests {
             h.assertTrue(rule.normalMax() == synced.normalMax() && rule.supportedMax() == synced.supportedMax()
                 && rule.maxLevel() == synced.maxLevel(), "API snapshot changed limits for " + name);
             int expected = RESTRICTED ? switch (name) {
-                case "smelter", "harvester", "wayback", "retreat" -> 0;
+                case "smelter", "harvester", "wayback", "retreat", "cavesight" -> 0;
                 case "vein_mine" -> 7;
                 case "intuition", "cultivator" -> rule.normalMax();
                 default -> rule.supportedMax();
@@ -91,6 +91,7 @@ final class PolicyTests {
             NeoEnchantsApi.setLimit("late_mod", "vein_mine", 0);
             h.fail("late API mutation allowed");
         } catch (IllegalStateException expected) {
+            com.mojang.logging.LogUtils.getLogger().info("NEOENCHANTS_POLICY_PASS restricted={}", RESTRICTED);
             h.succeed();
         }
     }
@@ -110,15 +111,21 @@ final class PolicyTests {
                 "anvil downgraded existing gear");
             var fire = tool(h, Items.ENCHANTED_BOOK, SMELTER, 1);
             h.assertTrue(combine(p, pick, fire).isEmpty() == RESTRICTED, "disabled book changed item");
-            //? if <1.21.11 {
             if (RESTRICTED) {
                 var menu = new net.minecraft.world.inventory.AnvilMenu(1, p.getInventory());
                 menu.getSlot(0).set(pick.copy());
+                var cost = net.minecraft.core.component.DataComponents.REPAIR_COST;
+                fire.set(cost, 7);
                 menu.getSlot(1).set(fire.copy());
                 menu.setItemName("Miner");
-                h.assertTrue(menu.getSlot(2).getItem().isEmpty(), "rename would consume disabled book");
+                h.assertTrue(menu.getSlot(2).getItem().isEmpty() && menu.getCost() == 0,
+                    "disabled book charged for a rename or produced an item");
+                h.assertTrue(ItemStack.matches(menu.getSlot(0).getItem(), pick) && ItemStack.matches(menu.getSlot(1).getItem(), fire),
+                    "rename altered the original inputs");
+                menu.getSlot(1).set(ItemStack.EMPTY);
+                h.assertTrue(!menu.getSlot(2).getItem().isEmpty() && menu.getCost() == 1
+                    && menu.getSlot(2).getItem().getOrDefault(cost, 0) == 0, "rename inherited the book penalty");
             }
-            //?}
             var mixed = combine(p, pick, tool(h, Items.ENCHANTED_BOOK, SMELTER, 1, Enchantments.EFFICIENCY, 3));
             var content = EnchantmentHelper.getEnchantmentsForCrafting(mixed);
             h.assertTrue(content.getLevel(holder(h, Enchantments.EFFICIENCY)) == 3
@@ -139,7 +146,8 @@ final class PolicyTests {
         h.assertTrue(dispatcher.getRoot().getChildren().size() == 1, "unexpected server command alias");
         NeoEnchantsApi.rules().forEach((id, rule) -> {
             boolean apply = root.getChild("apply").getChild(id) != null;
-            boolean overlevel = root.getChild("overlevel").getChild(id) != null;
+            boolean overlevel = root.getChild("overlevel") != null && root.getChild("overlevel").getChild(id) != null;
+            h.assertTrue(root.getChild("status").getChild(id) != null, "missing status for " + id);
             h.assertTrue(apply == rule.enabled(), "apply suggestion for " + id);
             h.assertTrue(overlevel == rule.allowsOverlevels(), "overlevel suggestion for " + id);
             h.assertTrue(root.getChild("remove").getChild(id) != null, "missing removal command for " + id);
@@ -160,6 +168,13 @@ final class PolicyTests {
             run(h, p, "overlevel intuition 5");
             h.assertTrue(NeoEnchantsApi.level(h.getLevel(), pick, "intuition") == (RESTRICTED ? 4 : 5), "Intuition policy");
             if (RESTRICTED) {
+                var saved = tool(h, Items.DIAMOND_PICKAXE, VEIN_MINE, 10);
+                p.setItemInHand(InteractionHand.MAIN_HAND, saved);
+                h.assertTrue(run(h, p, "status smelter").contains("Smelter is disabled"), "missing disabled reason");
+                h.assertTrue(run(h, p, "status vein_mine").contains("effective cap 7"), "missing policy cap");
+                String kept = run(h, p, "apply vein_mine");
+                h.assertTrue(raw(h, saved) == 10 && kept.contains("stored 10, effective 7"), "unclear saved level " + kept);
+                p.setItemInHand(InteractionHand.MAIN_HAND, pick);
                 run(h, p, "apply smelter");
                 CommandTests.run(h, p.createCommandSourceStack(), 2, "enchant @s neoenchants:smelter");
                 h.assertTrue(EnchantmentHelper.getEnchantmentsForCrafting(pick).getLevel(holder(h, SMELTER)) == 0,

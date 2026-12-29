@@ -4,8 +4,6 @@ import com.cyberday1.neoenchants.NeoEnchants;
 import com.cyberday1.neoenchants.adapter.Mc;
 import com.cyberday1.neoenchants.adapter.RegistryIds;
 import com.cyberday1.neoenchants.common.effect.Wayback;
-import com.cyberday1.neoenchants.common.preview.StoneShape;
-import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -39,10 +37,12 @@ public final class ModCommand {
         LiteralArgumentBuilder<CommandSourceStack> apply = Commands.literal("apply");
         LiteralArgumentBuilder<CommandSourceStack> overlevel = Commands.literal("overlevel");
         LiteralArgumentBuilder<CommandSourceStack> remove = Commands.literal("remove");
+        var status = Commands.literal("status");
         // Literals, so the client suggests the names by itself.
         for (ResourceKey<Enchantment> key : ModEnchantments.ALL) {
             String name = RegistryIds.path(key);
             var rule = EnchantmentLimits.rules().get(name);
+            status.then(Commands.literal(name).executes(c -> status(c.getSource(), key, rule)));
             if (rule.enabled()) {
                 apply.then(Commands.literal(name)
                     .executes(c -> applyOne(c.getSource(), key, MAX, false))
@@ -60,33 +60,27 @@ public final class ModCommand {
             .then(Commands.argument("level", Mc.positiveInt())
                 .executes(c -> applyAll(c.getSource(), IntegerArgumentType.getInteger(c, "level")))));
         remove.then(Commands.literal("all").executes(c -> removeAll(c.getSource())));
-        LiteralArgumentBuilder<CommandSourceStack> shape = Commands.literal("shape").executes(c -> showShape(c.getSource()));
-        for (StoneShape s : StoneShape.values()) {
-            shape.then(Commands.literal(s.id).executes(c -> setShape(c.getSource(), s)));
+        var root = Commands.literal(NeoEnchants.MOD_ID);
+        root.then(apply.requires(Mc.gamemaster()));
+        if (EnchantmentLimits.rules().values().stream().anyMatch(EnchantmentRule::allowsOverlevels)) {
+            root.then(overlevel.requires(Mc.gamemaster()));
         }
-        // Clients with NeoEnchants handle these commands locally. Keep help available to everyone.
-        Command<CommandSourceStack> needsClient = c -> {
-            c.getSource().getPlayerOrException();
-            throw fail(Component.literal("The outline needs NeoEnchants installed on your client"));
-        };
-        LiteralArgumentBuilder<CommandSourceStack> outline = Commands.literal("outline")
-            .executes(needsClient)
-            .then(Commands.literal("on").executes(needsClient))
-            .then(Commands.literal("off").executes(needsClient));
-        dispatcher.register(Commands.literal(NeoEnchants.MOD_ID)
-            .then(apply.requires(Mc.gamemaster())).then(overlevel.requires(Mc.gamemaster()))
-            .then(remove.requires(Mc.gamemaster())).then(shape).then(outline));
+        root.then(remove.requires(Mc.gamemaster()));
+        root.then(status.requires(Mc.gamemaster()));
+        PlayerCommands.addTo(root);
+        dispatcher.register(root);
     }
 
-    private static int showShape(CommandSourceStack source) throws CommandSyntaxException {
-        StoneShape shape = ShapeSetting.get(source.getPlayerOrException());
-        source.sendSuccess(shape::message, false);
-        return 1;
+    private static MutableComponent text(String key, String fallback, Object... args) {
+        return Component.translatableWithFallback("neoenchants.command." + key, fallback, args);
     }
 
-    private static int setShape(CommandSourceStack source, StoneShape shape) throws CommandSyntaxException {
-        ShapeSetting.set(source.getPlayerOrException(), shape);
-        source.sendSuccess(shape::message, false);
+    private static int status(CommandSourceStack source, ResourceKey<Enchantment> key, EnchantmentRule rule)
+            throws CommandSyntaxException {
+        var label = name(holder(source, key));
+        source.sendSuccess(() -> rule.enabled()
+            ? text("status", "%s is enabled. Normal maximum %s, effective cap %s.", label, rule.normalMax(), rule.maxLevel())
+            : text("disabled", "%s is disabled", label), false);
         return 1;
     }
 
@@ -94,46 +88,52 @@ public final class ModCommand {
         ItemStack stack = held(source);
         Holder<Enchantment> ench = holder(source, key);
         var rule = EnchantmentLimits.rules().get(RegistryIds.path(key));
-        if (!rule.enabled()) { throw fail(name(ench).append(" is disabled")); }
+        if (!rule.enabled()) { throw fail(text("disabled", "%s is disabled", name(ench))); }
         if (overlevel && (!rule.allowsOverlevels() || level <= rule.normalMax())) {
-            throw fail(name(ench).append(" requires an allowed level above " + rule.normalMax()));
+            throw fail(text("overlevel", "%s requires an allowed level above %s", name(ench), rule.normalMax()));
         }
-        if (!overlevel && level > rule.normalMax() && level <= rule.maxLevel() && ench.value().canEnchant(stack)) {
-            throw fail(name(ench).append(" only goes up to level " + rule.normalMax()
-                + " with apply. Use /neoenchants overlevel " + RegistryIds.path(key) + " " + level));
+        if (!overlevel && level > rule.normalMax() && level <= rule.maxLevel() && stack.supportsEnchantment(ench)) {
+            throw fail(text("use_overlevel", "%s only goes up to level %s with apply. Use /neoenchants overlevel %s %s",
+                name(ench), rule.normalMax(), RegistryIds.path(key), level));
         }
         switch (apply(stack, ench, rule, level, overlevel)) {
             case Rejected rejection -> throw fail(rejection.reason());
-            case Applied success -> source.sendSuccess(() -> Component.literal("Applied ").append(success.displayName())
-                .append(" to ").append(stack.getHoverName()), true);
+            case Applied success -> source.sendSuccess(() -> text("applied", "Applied %s to %s",
+                success.displayName(), stack.getHoverName()), true);
+            case Kept kept -> source.sendSuccess(kept::message, false);
         }
         return 1;
     }
 
-    private sealed interface Application permits Applied, Rejected {}
+    private sealed interface Application permits Applied, Rejected, Kept {}
+    private record Kept(Component message) implements Application {}
     private record Applied(Component displayName) implements Application {}
     private record Rejected(Component reason, Component summary) implements Application {}
 
     /** Both commands check the same item and conflict rules before changing a level. */
     private static Application apply(ItemStack stack, Holder<Enchantment> ench, EnchantmentRule rule, int level, boolean overlevel) {
-        if (!ench.value().canEnchant(stack)) {
-            return new Rejected(name(ench).append(" can't go on ").append(stack.getHoverName()), Component.literal("wrong item"));
+        if (!stack.supportsEnchantment(ench)) {
+            return new Rejected(text("unsupported", "%s can't go on %s", name(ench), stack.getHoverName()), text("wrong_item", "wrong item"));
         }
         int max = overlevel ? rule.maxLevel() : Math.min(rule.normalMax(), ench.value().getMaxLevel());
         if (level > max) {
-            return new Rejected(name(ench).append(" only goes up to level " + max + " (got " + level + ")"),
-                Component.literal("max level " + max));
+            return new Rejected(text("limit", "%s only goes up to level %s (got %s)", name(ench), max, level),
+                text("max", "max level %s", max));
         }
         var conflict = conflict(stack, ench);
         if (conflict != null) {
-            var reason = Component.literal("conflicts with ").append(name(conflict));
+            var reason = text("conflict", "conflicts with %s", name(conflict));
             return new Rejected(name(ench).append(" ").append(reason), reason);
         }
         // An omitted level must never downgrade existing overlevels.
-        int rank = level == MAX ? Math.max(max, EnchantmentHelper.getEnchantmentsForCrafting(stack).getLevel(ench)) : level;
+        int stored = EnchantmentHelper.getEnchantmentsForCrafting(stack).getLevel(ench);
+        int rank = level == MAX ? Math.max(max, stored) : level;
+        if (rank == stored) {
+            return new Kept(text("kept", "Kept %s (stored %s, effective %s)", name(ench), stored, rule.effectiveLevel(stored)));
+        }
         if (!set(stack, ench, rank)) {
-            return new Rejected(name(ench).append(" couldn't be applied to ").append(stack.getHoverName()),
-                Component.literal("couldn't apply"));
+            return new Rejected(text("failed", "%s couldn't be applied to %s", name(ench), stack.getHoverName()),
+                text("failed_short", "couldn't apply"));
         }
         return new Applied(Enchantment.getFullname(ench, rank));
     }
@@ -154,34 +154,46 @@ public final class ModCommand {
         ItemStack stack = held(source);
         List<Component> applied = new ArrayList<>();
         List<Component> skipped = new ArrayList<>();
+        List<Component> unchanged = new ArrayList<>();
         for (var ench : targets(source, false)) {
             var rule = EnchantmentLimits.rules().get(RegistryIds.path(ench.unwrapKey().orElseThrow()));
             switch (apply(stack, ench, rule, level, false)) {
                 case Applied success -> applied.add(success.displayName());
+                case Kept kept -> unchanged.add(kept.message());
                 case Rejected rejection -> skipped.add(name(ench).append(" (").append(rejection.summary()).append(")"));
             }
         }
-        if (applied.isEmpty()) {
-            throw fail(Component.literal("Nothing applied to ").append(stack.getHoverName()).append(". Skipped: ").append(join(skipped)));
+        if (applied.isEmpty() && unchanged.isEmpty()) {
+            if (skipped.isEmpty()) {
+                throw fail(text("none_enabled", "All NeoEnchants enchantments are disabled."));
+            }
+            throw fail(text("nothing", "Nothing applied to %s. Skipped %s", stack.getHoverName(), join(skipped)));
         }
-        MutableComponent message = Component.literal("Applied to ").append(stack.getHoverName()).append(": ").append(join(applied));
+        MutableComponent message = Component.empty();
+        if (!applied.isEmpty()) {
+            message.append(text("applied_all", "Applied %s to %s", join(applied), stack.getHoverName()));
+        }
+        if (!unchanged.isEmpty()) {
+            if (!applied.isEmpty()) { message.append(". "); }
+            message.append(join(unchanged));
+        }
         if (!skipped.isEmpty()) {
-            message.append(". Skipped: ").append(join(skipped));
+            message.append(text("skipped", ". Skipped %s", join(skipped)));
         }
-        source.sendSuccess(() -> message, true);
-        return applied.size();
+        source.sendSuccess(() -> message, !applied.isEmpty());
+        return applied.size() + unchanged.size();
     }
 
     private static int removeOne(CommandSourceStack source, ResourceKey<Enchantment> key) throws CommandSyntaxException {
         ItemStack stack = held(source);
         Holder<Enchantment> ench = holder(source, key);
         if (EnchantmentHelper.getEnchantmentsForCrafting(stack).getLevel(ench) == 0) {
-            throw fail(Component.empty().append(stack.getHoverName()).append(" doesn't have ").append(name(ench)));
+            throw fail(text("absent", "%s doesn't have %s", stack.getHoverName(), name(ench)));
         }
         if (!set(stack, ench, 0)) {
-            throw fail(name(ench).append(" couldn't be removed from ").append(stack.getHoverName()));
+            throw fail(text("remove_failed", "%s couldn't be removed from %s", name(ench), stack.getHoverName()));
         }
-        source.sendSuccess(() -> Component.literal("Removed ").append(name(ench)).append(" from ").append(stack.getHoverName()), true);
+        source.sendSuccess(() -> text("removed", "Removed %s from %s", name(ench), stack.getHoverName()), true);
         return 1;
     }
 
@@ -199,13 +211,13 @@ public final class ModCommand {
         }
         if (removed.isEmpty()) {
             if (!failed.isEmpty()) {
-                throw fail(Component.literal("Could not remove ").append(join(failed)).append(" from ").append(stack.getHoverName()));
+                throw fail(text("unable", "Could not remove %s from %s", join(failed), stack.getHoverName()));
             }
-            throw fail(Component.empty().append(stack.getHoverName()).append(" has no NeoEnchants enchantments"));
+            throw fail(text("none", "%s has no NeoEnchants enchantments", stack.getHoverName()));
         }
-        MutableComponent message = Component.literal("Removed from ").append(stack.getHoverName()).append(": ").append(join(removed));
+        MutableComponent message = text("removed", "Removed %s from %s", join(removed), stack.getHoverName());
         if (!failed.isEmpty()) {
-            message.append(". Could not remove: ").append(join(failed));
+            message.append(text("remaining", ". Could not remove %s", join(failed)));
         }
         source.sendSuccess(() -> message, true);
         return removed.size();
@@ -215,14 +227,14 @@ public final class ModCommand {
     private static ItemStack held(CommandSourceStack source) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         ItemStack stack = player.getMainHandItem();
-        if (stack.isEmpty()) { throw fail(Component.literal("Hold an item in your main hand first")); }
+        if (stack.isEmpty()) { throw fail(text("empty", "Hold an item in your main hand first")); }
         return stack;
     }
 
     private static Holder<Enchantment> holder(CommandSourceStack source, ResourceKey<Enchantment> key) throws CommandSyntaxException {
         var found = Mc.enchantment(source.getLevel(), key);
         if (found.isEmpty()) {
-            throw fail(Component.literal("Enchantment " + RegistryIds.path(key) + " is not loaded"));
+            throw fail(text("missing", "Enchantment %s is not loaded", RegistryIds.path(key)));
         }
         return found.get();
     }

@@ -12,9 +12,11 @@ public final class ShapePreview {
     private static StoneShape preview = StoneShape.DEFAULT;
     private static boolean confirmed;
     private static boolean busy;
-    private static int pending;
-    private static long lastRequest;
-    private static final long REPLY_TIMEOUT_NANOS = 2_000_000_000L;
+    private static boolean precision;
+    private static int legacyPending;
+    private static long lastLegacyStep;
+    private static int serial;
+    private static int awaiting;
 
     private ShapePreview() {}
 
@@ -27,7 +29,11 @@ public final class ShapePreview {
         preview = StoneShape.DEFAULT;
         confirmed = false;
         busy = false;
-        pending = 0;
+        precision = false;
+        legacyPending = 0;
+        lastLegacyStep = 0;
+        serial = 0;
+        awaiting = 0;
     }
 
     public static void receive(ShapePayloads.Busy packet) {
@@ -37,19 +43,23 @@ public final class ShapePreview {
     public static void receive(ShapePayloads.Sync packet) {
         preview = packet.shape();
         confirmed = true;
-        if (pending > 0) { pending--; }
+        if (legacyPending > 0) { legacyPending--; }
     }
 
-    /** Protocol 1 sends no reply to rejected requests, including rate-limited wheel events. */
-    private static void expireRequests() {
-        if (pending > 0 && System.nanoTime() - lastRequest >= REPLY_TIMEOUT_NANOS) {
-            pending = 0;
+    public static void receive(ShapePayloads.State packet) {
+        if (packet.sequence() != 0) {
+            // Only the most recent response can make the preview trustworthy again.
+            if (packet.sequence() != awaiting) { return; }
+            awaiting = 0;
         }
+        preview = packet.shape();
+        precision = packet.precision();
+        confirmed = true;
     }
 
+    /** A timeout cannot confirm a cut. Wait for the ordered server reply or a fresh connection. */
     public static boolean ready() {
-        expireRequests();
-        return confirmed && !busy && pending == 0;
+        return confirmed && !busy && !precision && legacyPending == 0 && awaiting == 0;
     }
 
     public static boolean supports(@Nullable ICommonPacketListener connection) {
@@ -62,11 +72,20 @@ public final class ShapePreview {
                                     double dx, double dy, ICancellableEvent event) {
         if (player == null || connection == null || !player.isShiftKeyDown() || event.isCanceled()) { return; }
         var request = ShapePayloads.scrollRequest(dx, dy);
-        if (request == null || !confirmed || !supports(connection) || ShapeSetting.veinLevel(player) <= 0) { return; }
-        expireRequests();
-        pending++;
-        lastRequest = System.nanoTime();
-        connection.send(request);
+        if (request == null || busy || precision || !confirmed || !supports(connection) || ShapeSetting.veinLevel(player) <= 0) { return; }
+        if (connection.hasChannel(ShapePayloads.Change.TYPE) && connection.hasChannel(ShapePayloads.State.TYPE)) {
+            serial = serial == Integer.MAX_VALUE ? 1 : serial + 1;
+            awaiting = serial;
+            connection.send(new ShapePayloads.Change(serial, request.forward()));
+        } else {
+            // A 1.0.0 server silently drops throttled steps. Start a new burst after a pause,
+            // but never show a timed-out outline without a fresh authoritative reply.
+            long now = System.nanoTime();
+            if (now - lastLegacyStep > 2_000_000_000L) { legacyPending = 0; }
+            lastLegacyStep = now;
+            legacyPending++;
+            connection.send(request);
+        }
         event.setCanceled(true);
     }
 }

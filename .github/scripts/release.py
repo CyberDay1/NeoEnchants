@@ -18,6 +18,13 @@ TARGETS = {
 }
 PLATFORMS = ("curseforge", "modrinth")
 OUTPUT = Path("build/release")
+RESOURCES = Path("src/main/resources")
+PACKAGE = "com/cyberday1/neoenchants"
+MIXINS = "neoenchants.mixins.json"
+ABSENT_ON_1211 = {
+    "air_reserves": "AirReservesMixin", "brace": "BraceMixin",
+    "mooring": "HappyGhastMixin", "short_grip": "ShortGripMixin",
+}
 
 
 def properties(path):
@@ -135,9 +142,9 @@ def plan():
 
 
 def verify_books(files, mc):
-    expected = {p.stem for p in Path("src/main/resources/data/neoenchants/enchantment").glob("*.json")}
+    expected = {p.stem for p in (RESOURCES / "data/neoenchants/enchantment").glob("*.json")}
     if mc == "1.21.1":
-        expected -= {"air_reserves", "brace", "mooring", "short_grip"}
+        expected -= ABSENT_ON_1211.keys()
     if not expected:
         raise ValueError("Missing enchantment definitions")
     for folder, ext in (
@@ -152,6 +159,107 @@ def verify_books(files, mc):
         diff = names ^ {f"{folder}{key}{ext}" for key in ids}
         if diff:
             raise ValueError(f"Missing or unexpected files for {mc}: {sorted(diff)}")
+    return expected
+
+
+def read_json(jar, name):
+    try:
+        value = json.loads(jar.read(name))
+    except (KeyError, ValueError) as error:
+        raise ValueError(f"Missing or invalid JSON in {name}") from error
+    if not isinstance(value, dict):
+        raise ValueError(f"Expected a JSON object in {name}")
+    return value
+
+
+def verify_classes(jar, files, java):
+    required = {f"{PACKAGE}/{name}.class" for name in (
+        "NeoEnchants", "neoforge/NeoEnchantsNeoForge", "neoforge/NeoEnchantsNeoForgeClient",
+    )}
+    if missing := required - files:
+        raise ValueError(f"Missing entry classes: {sorted(missing)}")
+    # Minor 65535 would require --enable-preview even on the correct JVM.
+    header = bytes.fromhex("cafebabe0000") + (int(java) + 44).to_bytes(2, "big")
+    for name in files:
+        if not name.endswith(".class"):
+            continue
+        data = jar.read(name)
+        if not data.startswith(header) or len(data) < 10:
+            raise ValueError(f"Invalid Java {java} class header in {name}")
+        # Check a complete CONSTANT_Utf8 entry. The client's name starts with the common entry name.
+        internal = name.removesuffix(".class").encode()
+        if b"\x01" + len(internal).to_bytes(2, "big") + internal not in data:
+            raise ValueError(f"Wrong class name in {name}")
+        if name in required and "/neoforge/" in name and b"Lnet/neoforged/fml/common/Mod;" not in data:
+            raise ValueError(f"Missing NeoForge @Mod in {name}")
+
+
+def verify_mixins(jar, files, meta, mc):
+    if [entry.get("config") for entry in meta.get("mixins", [])] != [MIXINS]:
+        raise ValueError(f"Expected NeoForge to load {MIXINS}")
+    config = read_json(jar, MIXINS)
+    package = f"{PACKAGE}/mixin"
+    if config.get("package") != package.replace("/", ".") or config.get("required") is not True:
+        raise ValueError(f"Wrong package or optional configuration in {MIXINS}")
+    source = json.loads((RESOURCES / MIXINS).read_bytes())
+    absent = {*ABSENT_ON_1211.values(), "ShortGripClientMixin"} if mc == "1.21.1" else set()
+    seen = set()
+    for group in ("mixins", "client", "server"):
+        names = config.get(group, [])
+        expected = [n for n in source.get(group, []) if n not in absent]
+        if names != expected:
+            raise ValueError(f"Unexpected {group} declarations in {MIXINS} for {mc}")
+        for name in names:
+            path = f"{package}/{name.replace('.', '/')}.class"
+            if path in seen or path not in files:
+                raise ValueError(f"Duplicate or missing {group} class: {path}")
+            seen.add(path)
+
+
+def verify_resources(jar, files, mc):
+    ids = verify_books(files, mc)
+    lang = read_json(jar, "assets/neoenchants/lang/en_us.json")
+    translations = {f"enchantment.neoenchants.{key}" for key in ids}
+    if {key for key in lang if key.startswith("enchantment.neoenchants.")} != translations:
+        raise ValueError(f"Wrong enchantment translations for {mc}")
+    expected = {f"neoenchants:{key}" for key in ids}
+    for tag in ("in_enchanting_table", "on_random_loot", "tradeable"):
+        path = f"data/minecraft/tags/enchantment/{tag}.json"
+        entry = read_json(jar, path)
+        values = entry.get("values")
+        if (entry.get("replace", False) is not False or not isinstance(values, list)
+                or not all(isinstance(v, str) for v in values)
+                or len(values) != len(expected) or set(values) != expected):
+            raise ValueError(f"Wrong acquisition tag in {path}")
+    # Nested tags such as tools_and_weapons -> digging must also survive packaging.
+    for source in (RESOURCES / "data/neoenchants/tags").rglob("*.json"):
+        path = source.relative_to(RESOURCES).as_posix()
+        if read_json(jar, path) != json.loads(source.read_bytes()):
+            raise ValueError(f"Wrong tag contents in {path}")
+    textures = set()
+    for key in sorted(ids):
+        path = f"data/neoenchants/enchantment/{key}.json"
+        definition = read_json(jar, path)
+        description = definition.get("description")
+        if not isinstance(description, dict) or description.get("translate") != f"enchantment.neoenchants.{key}":
+            raise ValueError(f"Wrong enchantment translation in {path}")
+        if definition != json.loads((RESOURCES / path).read_bytes()):
+            raise ValueError(f"Wrong enchantment definition in {path}")
+        model = f"neoenchants:item/book/{key}"
+        if mc != "1.21.1":
+            path = f"assets/neoenchants/items/book/{key}.json"
+            if read_json(jar, path).get("model") != {"type": "minecraft:model", "model": model}:
+                raise ValueError(f"Wrong book model in {path}")
+        path = f"assets/neoenchants/models/item/book/{key}.json"
+        data = read_json(jar, path)
+        if data.get("parent") != "minecraft:item/generated" or data.get("textures") != {"layer0": model}:
+            raise ValueError(f"Wrong book texture link in {path}")
+        # Match the artwork to this ID in the tagged checkout, even when all PNGs are distinct.
+        path = f"assets/neoenchants/textures/item/book/{key}.png"
+        png = jar.read(path)
+        if png in textures or not png.startswith(b"\x89PNG\r\n\x1a\n") or png != (RESOURCES / path).read_bytes():
+            raise ValueError(f"Wrong or duplicate book texture in {path}")
+        textures.add(png)
 
 
 def verify_jar(path, build, root, props):
@@ -163,19 +271,19 @@ def verify_jar(path, build, root, props):
             raise ValueError(f"Duplicate entries in {path}")
         meta = tomllib.loads(jar.read("META-INF/neoforge.mods.toml").decode())
         mod, = meta["mods"]
-        if mod["modId"] != root["mod_id"] or mod["version"] != root["mod_version"]:
+        if (mod["modId"] != root["mod_id"] or mod["version"] != root["mod_version"]
+                or meta.get("modLoader") != "javafml" or meta.get("loaderVersion") != props["loader_version_range"]):
             raise ValueError(f"Wrong mod or version in {path}")
         dependencies = {d["modId"]: d for d in meta["dependencies"][root["mod_id"]]}
         for name, key in (("minecraft", "mc_version_range"), ("neoforge", "neo_version_range")):
             dep = dependencies[name]
             if dep["versionRange"] != props[key] or dep["type"] != "required" or dep["side"] != "BOTH":
                 raise ValueError(f"Wrong {name} dependency in {path}")
-        header = jar.read("com/cyberday1/neoenchants/NeoEnchants.class")[:8]
-        if header[:4] != bytes.fromhex("cafebabe") or int.from_bytes(header[6:8], "big") != int(build["java"]) + 44:
-            raise ValueError(f"Wrong Java version in {path}")
-        if not {mod["logoFile"], mod["iconFile"], "neoenchants.mixins.json"} <= files:
-            raise ValueError(f"Missing branding or mixin configuration in {path}")
-        verify_books(files, build["mc"])
+        if not {mod["logoFile"], mod["iconFile"]} <= files:
+            raise ValueError(f"Missing branding in {path}")
+        verify_classes(jar, files, build["java"])
+        verify_mixins(jar, files, meta, build["mc"])
+        verify_resources(jar, files, build["mc"])
 
 
 def stage(source=None):

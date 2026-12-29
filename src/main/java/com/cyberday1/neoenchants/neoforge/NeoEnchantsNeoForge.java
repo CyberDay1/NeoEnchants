@@ -47,6 +47,7 @@ public final class NeoEnchantsNeoForge {
                 ShapeSetting.sync(p);
             }
         });
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, AreaQueue::placed);
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Pre e) -> AreaQueue.tick(e.getServer()));
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent e) -> {
             if (e.getEntity() instanceof ServerPlayer p) {
@@ -74,7 +75,7 @@ public final class NeoEnchantsNeoForge {
             e.setDroppedExperience(Kills.xp(e.getEntity(), e.getDroppedExperience())));
         NeoForge.EVENT_BUS.addListener((PlayerTickEvent.Post e) -> {
             if (e.getEntity() instanceof ServerPlayer p) {
-                ShapeSetting.offerTip(p);
+                ShapeSetting.tick(p);
                 Cavesight.tick(p);
                 Smothering.tick(p);
                 SureGrip.tick(p);
@@ -88,9 +89,15 @@ public final class NeoEnchantsNeoForge {
         event.registrar("1").optional()
             .playToServer(ShapePayloads.Scroll.TYPE, ShapePayloads.Scroll.CODEC, (payload, context) -> {
                 if (context.player() instanceof ServerPlayer p) {
-                    ShapeSetting.scroll(p, payload.forward());
+                    ShapeSetting.legacyChange(p, payload.forward());
                 }
             })
+            .playToServer(ShapePayloads.Change.TYPE, ShapePayloads.Change.CODEC, (payload, context) -> {
+                if (context.player() instanceof ServerPlayer p) {
+                    ShapeSetting.change(p, payload);
+                }
+            })
+            .playToClient(ShapePayloads.State.TYPE, ShapePayloads.State.CODEC, (payload, context) -> ShapePreview.receive(payload))
             .playToClient(ShapePayloads.Busy.TYPE, ShapePayloads.Busy.CODEC, (payload, context) -> ShapePreview.receive(payload))
             .playToClient(ShapePayloads.Sync.TYPE, ShapePayloads.Sync.CODEC, (payload, context) -> ShapePreview.receive(payload));
     }

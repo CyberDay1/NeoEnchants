@@ -79,6 +79,13 @@ public final class WolfGuard {
         return armor.is(Items.WOLF_ARMOR) && EnchantmentLimits.itemLevel(wolf.level(), ModEnchantments.RETREAT, armor) > 0;
     }
 
+    /** Replacement armor can break before the next AI tick ever sees it. */
+    public static boolean beforeDamage(Wolf wolf) {
+        if (!(wolf.level() instanceof ServerLevel) || !wolf.isTame()) { return false; }
+        clearIfArmored(wolf);
+        return hasRetreat(wolf);
+    }
+
     private static boolean retreating(Wolf wolf) {
         ItemStack armor = wolf.getBodyArmorItem();
         return (armor.isEmpty() || (armor.getMaxDamage() - armor.getDamageValue()) * 4L <= armor.getMaxDamage())

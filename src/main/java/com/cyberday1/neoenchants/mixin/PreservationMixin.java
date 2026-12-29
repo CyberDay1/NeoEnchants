@@ -1,5 +1,6 @@
 package com.cyberday1.neoenchants.mixin;
 
+import com.cyberday1.neoenchants.common.FreeMining;
 import com.cyberday1.neoenchants.common.effect.Preservation;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.minecraft.server.level.ServerLevel;
@@ -12,6 +13,6 @@ import org.spongepowered.asm.mixin.injection.At;
 public abstract class PreservationMixin {
     @ModifyReturnValue(method = "processDurabilityChange", at = @At("RETURN"))
     private static int neoenchants$limitWear(int wear, ServerLevel level, ItemStack stack) {
-        return Preservation.limitWear(level, stack, wear);
+        return wear > 0 && FreeMining.waived(stack) ? 0 : Preservation.limitWear(level, stack, wear);
     }
 }

@@ -34,6 +34,8 @@ import org.jetbrains.annotations.Nullable;
 public final class Lumberjack {
     static final TagKey<Block> LOGS = tag("lumberjack_logs");
     static final TagKey<Block> LEAVES = tag("lumberjack_leaves");
+    /** Explicit compatibility group for itemless worldgen trunks and their branch variants. */
+    static final TagKey<Block> WILD_TRUNKS = tag("lumberjack_wild_trunks");
     /** Natural blocks a trunk may touch (bee nests, cocoa, mangrove roots, moss carpet). */
     static final TagKey<Block> TREE_PARTS = tag("lumberjack_tree_parts");
     /** Walked through below the trunk to find soil for the sapling (mangrove). */
@@ -64,11 +66,13 @@ public final class Lumberjack {
         final List<BlockPos> roots = new ArrayList<>();
         int natural;
         int kept;
+        /** Successful leaf removals across all turns. A shared or vetoed leaf cannot fund a free replacement. */
+        int cutLeaves;
         @Nullable Block leafBlock;
         final Predicate<BlockState> wood;
         /** In {@link #BIG_TREES}. */
         final boolean big;
-        /** The trunk block has no item, so only worldgen can have put it there. */
+        /** Explicitly trusted, itemless trunk which can grow without a vanilla canopy. */
         final boolean wild;
         final boolean levelTwo;
 
@@ -93,8 +97,8 @@ public final class Lumberjack {
         }
     }
 
-    static boolean wildLog(BlockState st) {
-        return st.is(LOGS) && st.getBlock().asItem() == Items.AIR;
+    private static boolean wildLog(BlockState st) {
+        return st.is(WILD_TRUNKS) && st.is(LOGS) && st.getBlock().asItem() == Items.AIR;
     }
 
     static void run(BreakSession s) {
@@ -177,13 +181,13 @@ public final class Lumberjack {
             if (!f.logs.contains(below) && supports(lv, below)) {
                 f.grounded.add(p);
             }
-            if (f.big || f.wild) { continue; }
-            boolean low = p.getY() - o.getY() < Tuning.LJ_GROUND_LAYERS;
+            if (f.big) { continue; }
+            boolean allowTerrain = f.wild || p.getY() - o.getY() < Tuning.LJ_GROUND_LAYERS;
             for (BlockPos d : Areas.N6) {
                 BlockPos n = p.offset(d);
                 if (f.logs.contains(n)) { continue; }
                 BlockState st = lv.state(n);
-                if (low && st.is(GROUND)) { continue; }
+                if (allowTerrain && st.is(GROUND)) { continue; }
                 if (!treeNeighbour(lv, n, st)) {
                     return "log at " + p.toShortString() + " touches " + RegistryIds.id(st.getBlock());
                 }

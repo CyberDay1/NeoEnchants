@@ -14,10 +14,16 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+//? if >=1.21.11 {
+/*import net.minecraft.world.entity.animal.equine.AbstractHorse;
+*///?} else {
+import net.minecraft.world.entity.animal.horse.AbstractHorse;
+//?}
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -38,6 +44,8 @@ final class BulwarkTests {
         catalog.add("bulwark_limits", "mid", BulwarkTests::limits);
         catalog.add("bulwark_allies", "mid", BulwarkTests::allies);
         catalog.add("bulwark_range", "mid", BulwarkTests::range);
+        catalog.add("bulwark_slopes", "mid", BulwarkTests::slopes);
+        catalog.add("bulwark_pets", "mid", BulwarkTests::pets);
     }
 
     private static Vec3 at(GameTestHelper h) {
@@ -91,6 +99,10 @@ final class BulwarkTests {
     }
 
     private static void explode(GameTestHelper h, Map<LivingEntity, Float> expected, float power) {
+        explode(h, expected, power, at(h).add(0, 0, 2.5));
+    }
+
+    private static void explode(GameTestHelper h, Map<LivingEntity, Float> expected, float power, Vec3 center) {
         var damage = new IdentityHashMap<LivingEntity, Float>();
         for (LivingEntity target : expected.keySet()) {
             target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100);
@@ -103,7 +115,6 @@ final class BulwarkTests {
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, LivingDamageEvent.Pre.class, record);
         NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, ExplosionEvent.Detonate.class, order);
         try {
-            Vec3 center = at(h).add(0, 0, 2.5);
             h.getLevel().explode(null, h.getLevel().damageSources().badRespawnPointExplosion(center), null,
                 center, power, false, Level.ExplosionInteraction.NONE);
         } finally {
@@ -152,6 +163,57 @@ final class BulwarkTests {
                 edge.discard();
                 outside.discard();
                 side.discard();
+            }
+        }
+        h.succeed();
+    }
+
+    private static void slopes(GameTestHelper h) {
+        for (int up : new int[] {-1, 1}) {
+            Mob aligned = spawn(h, "villager", 0, 1);
+            Mob flat = spawn(h, "villager", 0, 1);
+            aligned.setPos(at(h).add(0, -up, -1));
+            try (var login = new Login(h)) {
+                ItemStack shield = shield(h, login.player, 2, true, false);
+                explode(h, Map.of(aligned, 0.25F, flat, 1F), 3, at(h).add(0, up * 2, 2));
+                h.assertTrue(login.player.getHealth() == 100 && shield.getDamageValue() > 0, "sloped blast was not blocked");
+            } finally {
+                aligned.discard();
+                flat.discard();
+            }
+        }
+        h.succeed();
+    }
+
+    private static void pets(GameTestHelper h) {
+        for (int rank : new int[] {0, 1, 2}) {
+            TamableAnimal armored = (TamableAnimal) spawn(h, "wolf", 0, 1);
+            TamableAnimal bare = (TamableAnimal) spawn(h, "wolf", 0, 1);
+            AbstractHorse horse = (AbstractHorse) spawn(h, "horse", 0, 2);
+            AbstractHorse llama = (AbstractHorse) spawn(h, "llama", 0, 2);
+            Mob wild = spawn(h, "horse", 0, 2);
+            try (var login = new Login(h)) {
+                ServerPlayer guard = login.player;
+                shield(h, guard, rank, true, false);
+                armored.tame(guard);
+                bare.tame(guard);
+                horse.tameWithName(guard);
+                llama.tameWithName(guard);
+                ItemStack armor = new ItemStack(Items.WOLF_ARMOR);
+                armored.setItemSlot(EquipmentSlot.BODY, armor);
+                float before = armored.getHealth();
+                float scale = rank == 0 ? 1F : rank == 1 ? 0.5F : 0.25F;
+                explode(h, Map.of(bare, scale, horse, scale, llama, scale, wild, 1F));
+                int expectedWear = (int) Math.ceil(100 - bare.getHealth());
+                h.assertTrue(expectedWear > 0 && armor.getDamageValue() == expectedWear && armored.getHealth() == before,
+                    "wolf armor took " + armor.getDamageValue() + " wear, expected " + expectedWear + " at rank " + rank);
+                h.assertTrue(armored.getDeltaMovement().z < 0, "armored wolf lost blast knockback");
+            } finally {
+                armored.discard();
+                bare.discard();
+                horse.discard();
+                llama.discard();
+                wild.discard();
             }
         }
         h.succeed();

@@ -136,6 +136,11 @@ final class FarmingTests {
             till(h, p, hoe(h, 2), InteractionHand.MAIN_HAND);
             h.assertTrue(tilled(h) == 1, "expanded from existing farmland");
             reset(h);
+            com.cyberday1.neoenchants.common.ShapeSetting.precision(p, true);
+            till(h, p, hoe(h, 2), InteractionHand.MAIN_HAND);
+            h.assertTrue(tilled(h) == 1, "expanded in precision mode");
+            com.cyberday1.neoenchants.common.ShapeSetting.precision(p, false);
+            reset(h);
             ItemStack worn = hoe(h, 4);
             worn.setDamageValue(worn.getMaxDamage() - 4);
             till(h, p, worn, InteractionHand.MAIN_HAND);

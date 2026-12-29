@@ -17,7 +17,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
-/** /neoenchants outline and the client file behind it. */
+/** Local display commands and the client file behind them. */
 final class OutlineTests {
     private OutlineTests() {}
 
@@ -35,9 +35,9 @@ final class OutlineTests {
             OutlineSetting.registerClientCommand(client);
             h.assertTrue(client.getRoot().getChild("neoenchants") != null, "missing client command");
             h.assertTrue(client.getRoot().getChildren().size() == 1, "unexpected client command alias");
-            boolean before = OutlineSetting.on();
+            var before = preferences();
             for (String suffix : List.of("", " shape narrow", " apply all", " overlevel vein_mine 10", " remove all",
-                    " outline sideways", " outline on invalid")) {
+                    " outline sideways", " outline on invalid", " outline contrast on invalid", " covers sideways")) {
                 try {
                     client.execute("neoenchants" + suffix, p.createCommandSourceStack());
                     h.fail("client intercepted /neoenchants" + suffix);
@@ -47,20 +47,26 @@ final class OutlineTests {
                     h.assertTrue(e.getType() == errors.dispatcherUnknownArgument() || e.getType() == errors.dispatcherUnknownCommand(),
                         "client blocked fallback for " + suffix);
                 }
-                h.assertTrue(OutlineSetting.on() == before, "client changed the outline for " + suffix);
+                h.assertTrue(preferences().equals(before), "client changed a preference for " + suffix);
             }
         });
+    }
+
+    private static List<Boolean> preferences() {
+        return List.of(OutlineSetting.on(), OutlineSetting.highContrast(), OutlineSetting.bookCovers());
     }
 
     /** Direct server commands must never change preferences, even with the preview channels available. */
     private static void command(GameTestHelper h) {
         withPlayer(h, p -> {
-            boolean before = OutlineSetting.on();
+            var before = preferences();
             Runnable check = () -> {
-                for (String arg : List.of("", " on", " off")) {
-                    String out = CommandTests.run(h, p.createCommandSourceStack(), 0, "neoenchants outline" + arg);
-                    h.assertTrue(out.contains("needs NeoEnchants installed on your client"), "outline" + arg + " said: " + out);
-                    h.assertTrue(OutlineSetting.on() == before, "server changed the outline for " + arg);
+                for (String branch : List.of("outline", "outline contrast", "covers")) {
+                    for (String arg : List.of("", " on", " off")) {
+                        String out = CommandTests.run(h, p.createCommandSourceStack(), 0, "neoenchants " + branch + arg);
+                        h.assertTrue(out.contains("needs NeoEnchants installed on your client"), branch + arg + " said: " + out);
+                        h.assertTrue(preferences().equals(before), "server changed a preference for " + branch + arg);
+                    }
                 }
             };
             check.run();
@@ -77,10 +83,13 @@ final class OutlineTests {
             OutlineSetting.registerClientCommand(client);
             ModCommand.register(server);
             for (var dispatcher : List.of(client, server)) {
-                var parsed = dispatcher.parse("neoenchants outline ", p.createCommandSourceStack());
-                var choices = dispatcher.getCompletionSuggestions(parsed).join().getList().stream()
-                    .map(s -> s.getText()).sorted().toList();
-                h.assertTrue(choices.equals(List.of("off", "on")), "outline suggestions: " + choices);
+                for (String branch : List.of("outline", "outline contrast", "covers")) {
+                    var parsed = dispatcher.parse("neoenchants " + branch + " ", p.createCommandSourceStack());
+                    var choices = dispatcher.getCompletionSuggestions(parsed).join().getList().stream()
+                        .map(s -> s.getText()).sorted().toList();
+                    var expected = branch.equals("outline") ? List.of("contrast", "off", "on") : List.of("off", "on");
+                    h.assertTrue(choices.equals(expected), branch + " suggestions: " + choices);
+                }
             }
         });
     }
@@ -104,6 +113,8 @@ final class OutlineTests {
                 OutlineSetting.load(file.getParent());
                 h.assertTrue(OutlineSetting.on() && Files.readString(file).contains("\noutline=true\n"), "missing file: not created as on");
                 String original = Files.readString(file);
+                h.assertTrue(preferences().equals(List.of(true, false, true)) && original.contains("\nhighContrast=false\n")
+                    && original.contains("\nbookCovers=true\n"), "unexpected default display settings");
                 client.execute("neoenchants outline off", source);
                 h.assertTrue(!OutlineSetting.on() && Files.readString(file).contains("\noutline=false\n"), "off not saved");
                 OutlineSetting.load(file.getParent());
@@ -120,10 +131,24 @@ final class OutlineTests {
                 h.assertTrue(OutlineSetting.highContrast(), "ignored high contrast setting");
                 client.execute("neoenchants outline off", source);
                 h.assertTrue(custom.replace("true", "false").equals(Files.readString(file)), "overwrote client preferences");
+                client.execute("neoenchants covers off", source);
+                client.execute("neoenchants outline contrast off", source);
+                String updated = custom.replace("true", "false").replace("yes", "false") + "bookCovers=false\r\n";
+                h.assertTrue(Files.readString(file).equals(updated), "client command damaged an existing file");
+                OutlineSetting.load(file.getParent());
+                h.assertTrue(preferences().equals(List.of(false, false, false)), "lost preferences on restart");
+                client.execute("neoenchants outline contrast", source);
+                client.execute("neoenchants covers", source);
+                h.assertTrue(preferences().equals(List.of(false, true, true)), "toggles changed the wrong preference");
+                client.execute("neoenchants outline contrast on", source);
+                client.execute("neoenchants covers on", source);
+                OutlineSetting.load(file.getParent());
+                h.assertTrue(preferences().equals(List.of(false, true, true)), "explicit values did not persist");
                 byte[] junk = {(byte) 0xC3, (byte) 0x28, (byte) 0xFF, 0};
                 Files.write(file, junk);
                 OutlineSetting.load(file.getParent());
-                h.assertTrue(OutlineSetting.on() && Files.size(file) == junk.length, "undecodable file: not on, or overwritten");
+                h.assertTrue(preferences().equals(List.of(true, false, true)) && Files.size(file) == junk.length,
+                    "undecodable file: wrong defaults or overwritten");
                 Files.write(file, "outline=false".getBytes(StandardCharsets.UTF_8));
                 OutlineSetting.load(file.getParent());
                 h.assertTrue(!OutlineSetting.on(), "hand edit ignored");

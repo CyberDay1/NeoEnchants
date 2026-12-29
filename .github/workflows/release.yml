@@ -35,7 +35,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
       tag_object: ${{ steps.plan.outputs.tag_object }}
@@ -73,11 +73,26 @@ jobs:
             25
           cache: gradle
 
-      - name: Build, run headless GameTests and verify the five JARs
+      - name: Build and run the default GameTests on all five versions
+        if: steps.plan.outputs.recovery == 'false' && steps.plan.outputs.tag != 'v1.0.0'
+        run: python3 -B .github/scripts/gametests.py default --build
+
+      - name: Check restricted policy on all five versions
+        if: steps.plan.outputs.recovery == 'false' && steps.plan.outputs.tag != 'v1.0.0'
+        run: python3 -B .github/scripts/gametests.py policy
+
+      - name: Check the custom work budget on all five versions
+        if: steps.plan.outputs.recovery == 'false' && steps.plan.outputs.tag != 'v1.0.0'
+        run: python3 -B .github/scripts/gametests.py budget
+
+      # The original tag predates gametests.py. Keep its manual GitHub recovery usable.
+      - name: Build and test the original v1.0.0 checkout
+        if: steps.plan.outputs.recovery == 'false' && steps.plan.outputs.tag == 'v1.0.0'
+        run: ./gradlew --no-parallel --max-workers=2 chiseledBuild check runGameTestServer
+
+      - name: Verify and stage all five release JARs
         if: steps.plan.outputs.recovery == 'false'
-        run: |
-          ./gradlew --no-parallel --max-workers=2 chiseledBuild check runGameTestServer
-          python3 .github/scripts/release.py stage
+        run: python3 -B .github/scripts/release.py stage
 
       - name: Recover the original JARs and notes from GitHub
         if: steps.plan.outputs.recovery == 'true'
@@ -98,6 +113,47 @@ jobs:
             build/release/*.jar
             build/release/CHANGELOG.md
           if-no-files-found: error
+
+  client-smoke:
+    needs: build
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.operation == 'preview' && !inputs.tag &&
+      vars.NEOENCHANTS_SMOKE_EULA == 'eula=true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        minecraft: ['1.21.1', '26.1.2', '26.2', '26.3', '26.4.1']
+    name: Packaged client and server-only join / ${{ matrix.minecraft }}
+    env:
+      MC: ${{ matrix.minecraft }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+          cache: gradle
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: neoenchants-${{ needs.build.outputs.tag }}
+          path: build/release
+      - name: Prepare a virtual display and the two NeoForge launches
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri mesa-vulkan-drivers libvulkan1 libopenal1
+          ./gradlew --no-parallel --max-workers=2 ":${MC}-neoforge:exportSmokeLaunch"
+      - name: Check packaged rendering and a client without NeoEnchants
+        env:
+          NEOENCHANTS_SMOKE_EULA: ${{ vars.NEOENCHANTS_SMOKE_EULA }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: xvfb-run -a -s "-screen 0 1600x900x24" python3 -B .github/scripts/smoke.py --minecraft "$MC"
 
   github-release:
     needs: build

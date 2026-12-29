@@ -24,7 +24,9 @@ Wear the helmet underground for Night Vision. Torches and other block light are 
 | I | Overworld and similar skylit dimensions without a ceiling | Your eyes must be at least 8 blocks below the surface. Water and leaves don't count as ground. |
 | II | All of the above, plus the Nether, the End and dimensions with a ceiling or no skylight | In those additional dimensions, at least 8 of the 16 blocks directly above your eyes must be full, solid blocks. Leaves don't count. |
 
-In the Nether, walk into a tunnel to test level II. A distant bedrock roof over a lava sea won't do it. Cavesight checks twice a second and gives you about three seconds of light when you leave cover. Removing your helmet ends its effect on the next check. Any time left on a Night Vision potion still applies.
+In the Nether, walk into a tunnel to test level II. A distant bedrock roof over a lava sea won't do it. Cavesight checks twice a second and gives you about three seconds of light when you leave cover. Removing your helmet ends its effect on the next check.
+
+A Night Vision potion keeps counting down while the helmet works. When you remove the helmet, any remaining potion time still applies, even after saving or returning from the End. On your first login after updating from 1.0.0, a previous helmet effect without a recorded source can last until its timer runs out.
 
 ---
 
@@ -51,7 +53,7 @@ Each crossing replaces the previous destination, including a return through the 
 | III | 20% |
 | IV | 24% |
 
-Braking stops at very low horizontal speed. Levels III and IV require [overlevels](../pack-configuration.md#supported-overlevels).
+Braking stops at very low horizontal speed. On a server with noticeable delay, leave extra room to brake and steer. Levels III and IV require [overlevels](../pack-configuration.md#supported-overlevels).
 
 ---
 

@@ -2,7 +2,9 @@
 
 Mine an iron vein and send the ingots straight to your inventory. Replant a field as you harvest it. Find your portal with a compass. NeoEnchants brings survival enchantments to the gear you already use on NeoForge.
 
-**Minecraft 1.21.1 has 20 enchantments.** The four **26.x** builds have **24**, adding two for spears, one for happy ghast harnesses and one for nautilus armor. Choose the [jar for your version](docs/guides/installation.md) before starting a world.
+**[Download NeoEnchants from GitHub Releases](https://github.com/CyberDay1/NeoEnchants/releases/latest)** · [Check your Minecraft, Java and NeoForge versions](docs/guides/installation.md#choose-a-build)
+
+**Minecraft 1.21.1 has 20 enchantments.** The four **26.x** builds have **24**, adding two for spears, one for happy ghast harnesses and one for nautilus armor.
 
 **[Get started](docs/START_HERE.md)** · **[All enchantments](docs/ENCHANTMENTS.md)** · **[Commands](docs/COMMANDS.md)** · **[Pack configuration](docs/pack-configuration.md)** · **[Java API](docs/JAVA_API.md)**
 
@@ -21,7 +23,11 @@ Mine an iron vein and send the ingots straight to your inventory. Replant a fiel
 
 ## Playing on a server
 
-Install NeoEnchants on the server. Players can use the enchantments without installing it locally. A Vein Mine pickaxe starts with a 3×3 tunnel in stone. Use `/neoenchants shape` to check your setting or `/neoenchants shape off` to keep stone breaks to one block. A matching client installation adds a shape outline, a sneak-and-scroll shortcut and [distinct artwork for each enchanted book](docs/ENCHANTMENTS.md#enchanted-books).
+Install NeoEnchants on the server. Players can use the enchantments without installing it locally. A Vein Mine pickaxe starts with a **3×3 tunnel in stone**. Use `/neoenchants shape off` for single stone blocks while keeping ore veins and shovel chains.
+
+In **1.0.1**, run `/neoenchants help` for a reminder. Use `/neoenchants precision on` near a build to mine, cut, harvest, till or shear one target at a time. Use `/neoenchants precision off` to resume area effects with your saved shape. To stop a queued job without changing settings, run `/neoenchants cancel` or switch tools.
+
+A matching client installation adds [shape previews, high contrast and sneak + scroll](docs/COMMANDS.md#client-controls), a close-range spear indicator on 26.x and [distinct artwork for enchanted books](docs/ENCHANTMENTS.md#enchanted-books).
 
 Use `neoenchants` as the mod ID and data pack namespace. The full ID for Vein Mine is `neoenchants:vein_mine`.
 

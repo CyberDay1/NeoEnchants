@@ -102,13 +102,34 @@ hr,
 .main-header,
 .site-header { border-color: var(--neoenchants-border); }
 
-.search-input {
+.search-input,
+.search-active .search-input {
   background-color: var(--neoenchants-surface);
   color: var(--neoenchants-text);
 }
+.search-input:focus {
+  outline: 3px solid var(--neoenchants-accent);
+  outline-offset: -3px;
+}
+.search-label .search-icon,
+.search-input:focus + .search-label .search-icon { color: var(--neoenchants-accent); }
+.search-result-doc.search-result-doc-parent { opacity: 1; }
+.search-result-previews { border-left-color: var(--neoenchants-border); }
 .search-result { background-color: var(--neoenchants-surface); }
-.search-result:hover,
-.search-result.active { background-color: var(--neoenchants-surface-2); }
+.search-result:hover {
+  background-color: var(--neoenchants-surface-2);
+  box-shadow: inset 4px 0 var(--neoenchants-accent);
+}
+.search-result.active,
+.search-result:focus-visible {
+  color: var(--neoenchants-on-accent);
+  background-color: var(--neoenchants-accent);
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+  .search-result-title, .search-result-doc, .search-result-section,
+  .search-result-previews, .search-result-rel-url, .search-result-icon { color: inherit; }
+  .search-result-previews { border-left-color: currentColor; }
+}
 
 a.btn.btn-primary,
 a.btn.btn-primary:hover {
@@ -213,8 +234,38 @@ a.btn:not(.btn-primary), a.btn:not(.btn-primary):hover {
   text-align: left;
 }
 
+.neoenchants-tasks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.main-content .neoenchants-tasks .btn {
+  min-width: 0;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-align: center;
+  white-space: normal;
+}
+.main-content .btn:focus-visible {
+  outline: 3px solid var(--neoenchants-accent);
+  outline-offset: 3px;
+}
+.neoenchants-builds {
+  width: 100%;
+  table-layout: fixed;
+  th, td { min-width: 0; overflow-wrap: anywhere; }
+  th:first-child { width: 42%; }
+}
+
 @media (max-width: 40rem) {
   .neoenchants-a11y-controls { gap: 0.5rem; }
   .neoenchants-a11y-btn, .neoenchants-a11y-select { min-height: 2.75rem; }
-  .main-content .btn { max-width: 100%; white-space: normal; }
+  .neoenchants-tasks { flex-direction: column; }
+  .neoenchants-tasks .btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.75rem;
+  }
+  .neoenchants-builds th, .neoenchants-builds td { padding-inline: 0.5rem; }
 }

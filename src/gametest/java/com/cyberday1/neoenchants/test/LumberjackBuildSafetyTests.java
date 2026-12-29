@@ -204,7 +204,7 @@ final class LumberjackBuildSafetyTests {
         });
     }
 
-    /** A trunk block without an item can't be a build: it falls without leaves and up against stone. Control: oak logs don't. */
+    /** Only explicitly tagged wild trunks can grow without leaves against a cave ceiling. */
     static void worldgenOnly(GameTestHelper h) {
         floor(h, Blocks.DIRT);
         for (BlockPos b : box(2, 12, 2, 12, 12, 8)) {
@@ -220,6 +220,49 @@ final class LumberjackBuildSafetyTests {
                 int left = scanBox(h, column.get(0), column.get(9), st -> st.is(b)).size();
                 h.assertTrue(left == (b == Blocks.OAK_LOG ? 9 : 0), b + ": " + left + " left, " + c.report().verdict());
             }
+            BlockPos wild = new BlockPos(15, 2, 15);
+            h.setBlock(wild, Blocks.FROSTED_ICE);
+            // A lone frosted-ice block melts from a vanilla neighbour update when the base goes away.
+            for (BlockPos support : box(14, 3, 14, 15, 3, 15)) {
+                h.setBlock(support, Blocks.FROSTED_ICE);
+            }
+            h.setBlock(wild.above().east(), Blocks.OAK_PLANKS);
+            Chop blocked = chop(h, p, wild, axe(h));
+            h.assertTrue(blocked.r().pre().extra().isEmpty() && blocked.report().verdict().contains("oak_planks")
+                && h.getBlockState(wild.above()).is(Blocks.FROSTED_ICE), "trusted trunk ignored a build: " + blocked.report().verdict());
+            clearWorld(h);
+        });
+    }
+
+    /** Potted flowers have no corresponding block item. The fixture tags both as ordinary logs. */
+    static void itemlessSpecies(GameTestHelper h) {
+        floor(h, Blocks.DIRT);
+        BlockPos cut = new BlockPos(15, 2, 15);
+        Block other = Blocks.POTTED_POPPY;
+        Block trunk = Blocks.POTTED_DANDELION;
+        h.assertTrue(trunk.asItem() == Items.AIR && other.asItem() == Items.AIR, "fixture needs two itemless blocks");
+        h.setBlock(cut.east(), other);
+        h.setBlock(cut.east(2), Blocks.OAK_PLANKS);
+        withPlayer(h, p -> {
+            h.setBlock(cut, trunk);
+            h.setBlock(cut.south(), trunk);
+            Chop bare = chop(h, p, cut, axe(h));
+            h.assertTrue(bare.r().pre().extra().isEmpty() && h.getBlockState(cut.south()).is(trunk),
+                "ordinary itemless trunk bypassed the leaf minimum");
+            for (BlockPos pos : box(14, 3, 14, 16, 3, 16)) {
+                h.setBlock(pos, leaf(false));
+            }
+            h.setBlock(cut, trunk);
+            h.setBlock(cut.west(), Blocks.OAK_PLANKS);
+            Chop blocked = chop(h, p, cut, axe(h));
+            h.assertTrue(blocked.r().pre().extra().isEmpty() && h.getBlockState(cut.south()).is(trunk),
+                "itemless trunk against planks lost its build protection");
+            h.setBlock(cut, trunk);
+            h.setBlock(cut.west(), Blocks.AIR);
+            Chop safe = chop(h, p, cut, axe(h));
+            h.assertTrue("felled".equals(safe.report().verdict()) && safe.report().logs() == 2
+                && !h.getBlockState(cut.south()).is(trunk) && h.getBlockState(cut.east()).is(other),
+                "joined adjacent itemless species " + safe.report());
             clearWorld(h);
         });
     }

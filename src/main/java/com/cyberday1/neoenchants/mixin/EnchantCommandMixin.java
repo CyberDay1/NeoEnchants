@@ -20,7 +20,8 @@ public abstract class EnchantCommandMixin {
             Holder<Enchantment> enchantment, int level, CallbackInfoReturnable<Integer> result) {
         int max = EnchantmentLimits.syncedLimit(enchantment);
         if (max == 0 || level > max) {
-            source.sendFailure(Component.literal("NeoEnchants settings do not allow that enchantment level."));
+            source.sendFailure(Component.translatableWithFallback("neoenchants.command.policy",
+                "NeoEnchants settings do not allow that enchantment level."));
             result.setReturnValue(0);
         }
     }

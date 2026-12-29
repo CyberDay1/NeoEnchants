@@ -143,7 +143,8 @@ final class RewardBatchTests {
     private static void largeBatch(GameTestHelper h) {
         withPlayer(h, p -> {
             h.setBlock(AT, Blocks.STONE);
-            p.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_PICKAXE));
+            // Exercise the batching path without smelting the synthetic logs or pulling them into inventory.
+            p.setItemInHand(InteractionHand.MAIN_HAND, tool(h, Items.IRON_PICKAXE, com.cyberday1.neoenchants.common.ModEnchantments.VEIN_MINE, 1));
             long[] start = {0};
             Sessions.extraBreaks = s -> {
                 s.drops.clear();

@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -40,6 +41,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.ICancellableEvent;
@@ -59,8 +61,11 @@ final class AreaQueueTests {
     private AreaQueueTests() {}
 
     static void register(GameTestCatalog catalog) {
+        AreaSafetyTests.register(catalog);
         catalog.add("budget_threshold", "big", AreaQueueTests::threshold);
         catalog.add("budget_mining", "big", AreaQueueTests::mining);
+        catalog.add("budget_player_placement", "big", AreaQueueTests::replacement);
+        catalog.add("budget_connection_closed", "big", AreaQueueTests::closedConnection);
         catalog.add("budget_teleport", "big", h -> teleport(h, true));
         catalog.add("budget_teleport_instant", "big", h -> teleport(h, false));
         catalog.add("budget_veto_attempts", "big", AreaQueueTests::vetoAttempts);
@@ -81,7 +86,7 @@ final class AreaQueueTests {
         h.assertTrue(AreaQueue.pending(p) && Sessions.current() == null, "missing deferred plan");
     }
 
-    private static void drain(GameTestHelper h, ServerPlayer p) {
+    static void drain(GameTestHelper h, ServerPlayer p) {
         int turns = 0;
         while (AreaQueue.pending(p)) {
             turns++;
@@ -127,6 +132,51 @@ final class AreaQueueTests {
                 && h.getBlockState(ORE.get(2)).is(Blocks.IRON_ORE), "replacement or claimed ore taken");
             h.assertTrue(inv(p, Items.IRON_INGOT) == 142 && tool.getDamageValue() == 142 && worldItems(h) == 0,
                 "smelting, wear or pickup changed across turns");
+            clearWorld(h);
+        });
+    }
+
+    /** A second player replaces queued ore with the exact same state using the normal block item. */
+    private static void replacement(GameTestHelper h) {
+        fill(h, ORE, Blocks.IRON_ORE);
+        try (var mining = new Login(h); var building = new Login(h)) {
+            var pick = tool(h, Items.DIAMOND_PICKAXE, VEIN_MINE, 10);
+            cut(h, mining.player, ORE.getFirst(), pick);
+            var pos = ORE.get(1);
+            var initial = h.getBlockState(pos);
+            h.setBlock(pos, Blocks.AIR);
+            h.setBlock(pos.below(), Blocks.STONE);
+            var base = h.absolutePos(pos.below());
+            var builder = building.player;
+            builder.setPos(Vec3.atBottomCenterOf(base.west(2).above()));
+            var item = new ItemStack(Items.IRON_ORE);
+            PlayerFixtures.hold(builder, item);
+            var hit = new BlockHitResult(Vec3.atCenterOf(base).add(0, 0.5, 0), Direction.UP, base, false);
+            builder.gameMode.useItemOn(builder, h.getLevel(), item, InteractionHand.MAIN_HAND, hit);
+            h.assertTrue(item.isEmpty() && h.getBlockState(pos) == initial, "second player failed to replace planned ore");
+            drain(h, mining.player);
+            h.assertTrue(h.getBlockState(pos) == initial && countIs(h, ORE, Blocks.IRON_ORE) == 1,
+                "replacement was mined or unrelated targets were skipped");
+            h.assertTrue(pick.getDamageValue() == 143 && world(h, Items.RAW_IRON) == 143, "wear or loot for replacement");
+            clearWorld(h);
+        }
+        h.succeed();
+    }
+
+    /** The connection closes before logout removes the listed player. No further turn may run. */
+    private static void closedConnection(GameTestHelper h) {
+        fill(h, ORE, Blocks.IRON_ORE);
+        withPlayer(h, p -> {
+            var pick = tool(h, Items.DIAMOND_PICKAXE, VEIN_MINE, 10);
+            cut(h, p, ORE.getFirst(), pick);
+            var connection = p.connection.getConnection();
+            connection.channel().close().syncUninterruptibly();
+            var server = h.getLevel().getServer();
+            h.assertTrue(!connection.isConnected() && server.getPlayerList().getPlayer(p.getUUID()) == p,
+                "missing disconnect window");
+            AreaQueue.tick(server);
+            h.assertTrue(!AreaQueue.pending(p) && pick.getDamageValue() == 1 && world(h, Items.RAW_IRON) == 1
+                && countIs(h, ORE, Blocks.IRON_ORE) == ORE.size() - 1, "queued work continued after disconnect");
             clearWorld(h);
         });
     }

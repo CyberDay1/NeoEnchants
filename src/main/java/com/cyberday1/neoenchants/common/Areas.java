@@ -7,6 +7,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.Tool;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** Stages 2-3: Vein Mine, Lumberjack and Harvester turn the origin break into extra player breaks. */
@@ -40,23 +41,29 @@ final class Areas {
 
     private Areas() {}
 
+    enum Operation { ORE, SOIL, TUNNEL, NONE }
+
+    /** The preview must use the same priority for overlapping block tags and multi-tools. */
+    static Operation operation(ItemStack tool, BlockState state) {
+        boolean shapes = Tunnels.usesShapes(tool);
+        if (shapes && state.is(VeinMine.TAG)) { return Operation.ORE; }
+        if (VeinMine.shovels(tool, state)) { return Operation.SOIL; }
+        if (shapes && state.is(Tunnels.TAG)) { return Operation.TUNNEL; }
+        return Operation.NONE;
+    }
+
     static void run(BreakSession s) {
-        boolean busy = AreaQueue.keepOrCancelExistingJob(s.player);
+        boolean single = AreaQueue.keepOrCancelExistingJob(s.player) || ShapeSetting.precision(s.player) || !s.canWork();
         // Sneaking turns off Vein Mine and Lumberjack only.
-        if (!busy && !s.player.isShiftKeyDown()) {
+        if (!single && !s.player.isShiftKeyDown()) {
             int vein = EnchantmentLimits.itemLevel(s.level, ModEnchantments.VEIN_MINE, s.tool);
-            boolean shapes = Tunnels.usesShapes(s.tool);
-            if (vein > 0 && shapes && s.originState.is(VeinMine.TAG)) {
-                VeinMine.run(s, vein, VeinMine.matcher(s.originState));
-                return;
-            }
-            if (vein > 0 && VeinMine.shovels(s.tool, s.originState)) {
-                VeinMine.run(s, vein, st -> st.is(s.originState.getBlock()));
-                return;
-            }
-            if (vein > 0 && shapes && s.originState.is(Tunnels.TAG)) {
-                Tunnels.run(s, vein);
-                return;
+            if (vein > 0) {
+                switch (operation(s.tool, s.originState)) {
+                    case ORE -> { VeinMine.run(s, vein, VeinMine.matcher(s.originState)); return; }
+                    case SOIL -> { VeinMine.run(s, vein, st -> st.is(s.originState.getBlock())); return; }
+                    case TUNNEL -> { Tunnels.run(s, vein); return; }
+                    case NONE -> { }
+                }
             }
             if (EnchantmentLimits.itemLevel(s.level, ModEnchantments.LUMBERJACK, s.tool) > 0 && s.originState.is(Lumberjack.LOGS)) {
                 Lumberjack.run(s);
@@ -65,7 +72,7 @@ final class Areas {
         }
         if (s.originState.is(Harvester.TAG)) {
             int rank = EnchantmentLimits.itemLevel(s.level, ModEnchantments.HARVESTER, s.tool);
-            if (rank > 0) { Harvester.run(s, rank, busy); }
+            if (rank > 0) { Harvester.run(s, rank, single); }
         }
     }
 
@@ -94,16 +101,23 @@ final class Areas {
         return toolLeft(s) > wearCost(s);
     }
 
+    /** Creative deliberately breaks without drops. Never let extra cuts take unbreakable blocks. */
+    static boolean harvestable(BreakSession s, BlockPos pos, BlockState state) {
+        return state.getDestroySpeed(s.level, pos) >= 0
+            && (s.player.gameMode.getGameModeForPlayer() == GameType.CREATIVE || state.canHarvestBlock(s.level, pos, s.player));
+    }
+
     /**
      * Breaks {@code pos} through the player's own destroyBlock, so protection events, loot, Fortune/Silk Touch,
      * durability and hunger all apply. Skipped if the block changed since planning (an earlier break already
      * took it, e.g. the other half of a plant) or spawn protection/world border forbids it.
      */
     static boolean breakAt(BreakSession s, BlockPos pos, Predicate<BlockState> stillMatches, boolean free) {
-        if (!s.level.isLoaded(pos) || !stillMatches.test(s.level.getBlockState(pos)) || !Mc.mayInteract(s.level, s.player, pos)) {
-            return false;
-        }
-        boolean ok = Sessions.breakAt(s, pos, free);
+        if (!s.level.isLoaded(pos) || s.job.expected(pos) == null) { return false; }
+        BlockState state = s.level.getBlockState(pos);
+        if (!stillMatches.test(state) || !Mc.mayInteract(s.level, s.player, pos)) { return false; }
+        // The matcher and protection hooks may change the player or the block.
+        boolean ok = Sessions.breakAt(s, pos, state, free);
         if (ok) {
             s.extra.add(pos.immutable());
         }

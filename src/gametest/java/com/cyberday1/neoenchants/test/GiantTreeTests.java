@@ -181,6 +181,55 @@ final class GiantTreeTests {
         });
     }
 
+    /** Thirteen higher ground contacts used to rescan the full 15x15x3 base on every tier. */
+    static void tiered(GameTestHelper h) {
+        floor(h, Blocks.DIRT);
+        BlockPos cut = new BlockPos(15, 2, 15);
+        var slab = box(8, 2, 8, 22, 4, 22);
+        BlockFixtures.fill(h, slab, BIG);
+        BlockFixtures.fill(h, box(15, 5, 15, 15, 44, 15), BIG);
+        withPlayer(h, p -> {
+            for (boolean supported : new boolean[] {false, true}) {
+                h.setBlock(cut, BIG);
+                for (int y = 7; y <= 43; y += 3) {
+                    h.setBlock(new BlockPos(16, y - 1, 15), supported ? Blocks.DIRT : Blocks.AIR);
+                    h.setBlock(new BlockPos(16, y, 15), BIG);
+                }
+                Chop result = chop(h, p, cut, axe(h));
+                h.assertTrue(result.report().verdict().contains("from the trunk") && result.r().pre().extra().isEmpty()
+                    && BlockFixtures.countIs(h, slab, BIG) == slab.size() - 1, "wide base escaped detection " + result.report());
+                if (LOGGER.isInfoEnabled()) {
+                    LOGGER.info("NeoEnchants 728-log base, tiered {}: {} us planning", supported, result.report().planNanos() / 1000);
+                }
+                clearWorld(h);
+            }
+
+            // Keep the tiers but replace the slab with two legitimate trunks joined at the top.
+            BlockFixtures.fill(h, slab, Blocks.AIR);
+            var left = box(15, 2, 15, 15, 44, 15);
+            var right = box(25, 2, 15, 25, 44, 15);
+            BlockFixtures.fill(h, left, BIG);
+            BlockFixtures.fill(h, right, BIG);
+            for (int y = 7; y <= 43; y += 3) {
+                h.setBlock(new BlockPos(24, y - 1, 15), Blocks.DIRT);
+                h.setBlock(new BlockPos(24, y, 15), BIG);
+            }
+            BlockFixtures.fill(h, box(16, 44, 15, 24, 44, 15), BIG);
+            for (BlockPos pos : box(12, 45, 12, 28, 46, 18)) {
+                h.setBlock(pos, leaf(false));
+            }
+            Chop result = chop(h, p, cut, axe(h));
+            h.assertTrue("felled".equals(result.report().verdict()) && result.report().keptLeaves() > 0
+                && BlockFixtures.countIs(h, left, BIG) == 0 && BlockFixtures.countIs(h, right, BIG) == right.size(),
+                "tiered tree lost stump ownership " + result.report());
+            for (int y = 7; y <= 43; y += 3) {
+                h.assertTrue(!h.getBlockState(new BlockPos(16, y, 15)).is(BIG) && h.getBlockState(new BlockPos(24, y, 15)).is(BIG),
+                    "incorrect tier owner at height " + y);
+            }
+            clearWorld(h);
+        });
+    }
+
     /** The far trunk can keep leaves alive even across eleven leaf steps. */
     static void sharedBoundary(GameTestHelper h) {
         floor(h, Blocks.GRASS_BLOCK);

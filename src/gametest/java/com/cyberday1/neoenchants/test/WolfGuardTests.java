@@ -189,6 +189,33 @@ final class WolfGuardTests {
                 && world(h, Items.WOLF_ARMOR) == 1 && inv(p, Items.WOLF_ARMOR) == 0,
                 "same-tick replacement and shearing revived Retreat or lost the replacement");
             clearWorld(h);
+            for (boolean wait : new boolean[] {false, true}) {
+                replacementBreak(h, p, enemy, wait);
+            }
         });
+    }
+
+    private static void replacementBreak(GameTestHelper h, ServerPlayer p, LivingEntity enemy, boolean wait) {
+        Wolf wolf = pet(h, p);
+        ItemStack retreat = tool(h, Items.WOLF_ARMOR, ModEnchantments.RETREAT, 1);
+        retreat.setDamageValue(retreat.getMaxDamage() - 1);
+        use(p, wolf, retreat);
+        damage(wolf, enemy);
+        h.assertTrue(wolf.getBodyArmorItem().isEmpty(), "Retreat armor did not break");
+        // Wait out the first hit's invulnerability while the wolf is still unarmored.
+        for (int i = 0; i < 14; i++) { wolf.tick(); }
+        wolf.setTarget(enemy);
+        h.assertTrue(wolf.getTarget() == null, "broken Retreat did not persist while unarmored");
+        wolf.setPos(p.position().add(1, 0, 0));
+        ItemStack plain = new ItemStack(Items.WOLF_ARMOR);
+        plain.setDamageValue(plain.getMaxDamage() - 1);
+        use(p, wolf, plain);
+        h.assertTrue(wolf.getBodyArmorItem().is(Items.WOLF_ARMOR), "replacement was not equipped");
+        if (wait) { wolf.tick(); }
+        damage(wolf, enemy);
+        h.assertTrue(wolf.getBodyArmorItem().isEmpty(), "replacement did not break");
+        wolf.setTarget(enemy);
+        h.assertTrue(wolf.getTarget() == enemy, "plain armor break revived Retreat, intervening AI tick: " + wait);
+        wolf.discard();
     }
 }

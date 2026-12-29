@@ -12,10 +12,13 @@ import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.TamableAnimal;
 //? if >=1.21.11 {
-/*import net.minecraft.world.entity.npc.villager.Villager;
+/*import net.minecraft.world.entity.animal.equine.AbstractHorse;
+import net.minecraft.world.entity.npc.villager.Villager;
 *///?} else {
+import net.minecraft.world.entity.animal.horse.AbstractHorse;
 import net.minecraft.world.entity.npc.Villager;
 //?}
 import net.minecraft.world.item.Items;
@@ -95,24 +98,29 @@ public final class Bulwark {
         int rank = rank(player);
         if (rank == 0) { return; }
         Vec3 origin = player.position();
-        Vec3 away = origin.subtract(blast.explosion.center()).multiply(1, 0, 1).normalize();
+        Vec3 away = origin.subtract(blast.explosion.center()).normalize();
         // The container records what was actually blocked after every listener has had its say.
         blast.shields.add(new Cover(player, origin, away, rank, event.getDamageContainer()));
     }
 
     /** Apply the strongest cover after vanilla blocking, armor and magic, before absorption. */
     private static void protect(LivingDamageEvent.Pre event) {
+        float damage = event.getNewDamage();
+        float covered = coveredDamage(event.getEntity(), event.getSource(), damage);
+        if (covered < damage) { event.setNewDamage(covered); }
+    }
+
+    /** Wolf armor absorbs damage in a separate branch that skips LivingDamageEvent.Pre. */
+    public static float coveredDamage(LivingEntity target, DamageSource source, float damage) {
         Bulwark blast = ACTIVE.get();
-        if (blast == null || event.getSource() != blast.source || event.getNewDamage() <= 0) { return; }
+        if (blast == null || source != blast.source || damage <= 0) { return damage; }
         int best = 0;
         for (Cover shield : blast.shields) {
-            if (shield.rank > best && shield.covers(event.getEntity())) {
+            if (shield.rank > best && shield.covers(target)) {
                 best = shield.rank;
             }
         }
-        if (best > 0) {
-            event.setNewDamage(event.getNewDamage() * (best == 1 ? 0.5F : 0.25F));
-        }
+        return best == 0 ? damage : damage * (best == 1 ? 0.5F : 0.25F);
     }
 
     private record Cover(ServerPlayer guard, Vec3 origin, Vec3 away, int rank, DamageContainer hit) {
@@ -130,7 +138,9 @@ public final class Bulwark {
             }
             if (target instanceof Villager) { return true; }
             if (target instanceof ServerPlayer player) { return friendly(player); }
-            return target instanceof TamableAnimal pet && pet.isTame() && pet.getOwner() instanceof ServerPlayer owner && friendly(owner);
+            boolean tamed = target instanceof TamableAnimal pet && pet.isTame()
+                || target instanceof AbstractHorse mount && mount.isTamed();
+            return tamed && target instanceof OwnableEntity owned && owned.getOwner() instanceof ServerPlayer owner && friendly(owner);
         }
 
         private boolean friendly(ServerPlayer player) {

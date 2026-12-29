@@ -77,7 +77,7 @@ neoForge {
         }
         register("gameTestServer") {
             type = "gameTestServer"
-            gameDirectory = file("run-gametest")
+            gameDirectory = providers.gradleProperty("gameTestRoot").map { file(it).resolve(mcVersion) }.getOrElse(file("run-gametest"))
             sourceSet = gametest
             systemProperty("neoforge.enabledGameTestNamespaces", testModId)
         }
@@ -132,6 +132,9 @@ tasks.named<ProcessResources>("processResources") {
             }
             edit(destinationDir.resolve("$modId.mixins.json")) { data ->
                 data["mixins"] = (data.getValue("mixins") as List<*>).filterNot { it in absentGear.values }
+                if ("client" in data) {
+                    data["client"] = (data.getValue("client") as List<*>).filterNot { it == "ShortGripClientMixin" }
+                }
             }
             destinationDir.resolve("assets/$modId/lang").listFiles().orEmpty().filter { it.extension == "json" }.forEach { file ->
                 edit(file) { data -> absentGear.keys.forEach { data.remove("enchantment.$modId.$it") } }
@@ -149,3 +152,31 @@ tasks.named<ProcessResources>("processResources") {
 }
 
 tasks.named<Jar>("jar") { from(rootProject.file("LICENSE")) }
+
+// Export the two prepared launches without starting Minecraft or exporting the process environment.
+// The smoke runner installs the staged JAR through mods/ and adds test classes only to the preview.
+tasks.register("exportSmokeLaunch") {
+    group = "verification"
+    val main = sourceSets.main.get()
+    val server = tasks.named<JavaExec>("runServer")
+    val client = tasks.named<JavaExec>("runPreviewClient")
+    val output = layout.buildDirectory.file("smoke/launch.json")
+    dependsOn("prepareServerRun", "preparePreviewClientRun", main.runtimeClasspath, gametest.runtimeClasspath)
+    outputs.file(output)
+    outputs.upToDateWhen { false } // Launcher and dependency paths are machine-specific.
+    doLast {
+        fun launch(run: JavaExec, source: SourceSet) = mapOf(
+            "java" to run.javaLauncher.get().executablePath.asFile.absolutePath,
+            "main" to run.mainClass.get(),
+            "vm" to run.allJvmArgs.filterNot { it.startsWith("-Dfml.modFolders=") },
+            "program" to run.args.orEmpty(),
+            "classpath" to (source.runtimeClasspath - main.output - gametest.output).files.map { it.absolutePath },
+        )
+        val inputs = mapOf(
+            "server" to launch(server.get(), main),
+            "client" to launch(client.get(), gametest),
+            "test" to gametest.output.files.map { it.absolutePath },
+        )
+        output.get().asFile.writeText(JsonOutput.toJson(inputs))
+    }
+}

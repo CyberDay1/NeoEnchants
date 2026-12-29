@@ -9,7 +9,7 @@ permalink: /pack-configuration
 
 Edit `config/neoenchants.json` in the server or single-player installation. The mod creates it on first startup. Restart the server or game after editing. A data pack reload reapplies the startup policy and does not reread the file. A remote player's local settings do not override server policy.
 
-**[Example pack](#example-pack)** · **[Supported overlevels](#supported-overlevels)** · **[Shared work budget](#shared-work-budget)** · **[Java API](#java-api)**
+**[Example pack](#example-pack)** · **[Supported overlevels](#supported-overlevels)** · **[Shared work budget](#shared-work-budget)** · **[Book cover resources](#book-cover-resources)** · **[Java API](#java-api)**
 
 ## Example pack
 
@@ -35,7 +35,9 @@ This pack disables Smelter, allows Vein Mine up to VII, and keeps Intuition at i
 - A disabled Wayback compass clears its own old destination when carried. A real lodestone binding stays intact. After re-enabling, travel between dimensions to record a fresh destination.
 - Directly authored items, fixed loot, existing merchant offers, or other mods can still contain a disabled or excessive rank. The tooltip may show the stored level. NeoEnchants uses the effective rank, clamped to the server cap, and does not rewrite the original item.
 
-To check this example, hold an unenchanted pickaxe and run `/neoenchants overlevel vein_mine 7` with [operator permissions](COMMANDS.md#operators). VII should work, VIII should fail and Smelter should be missing from `apply` suggestions. Use [data pack tags](TAGS.md) if you only want to exclude particular blocks from Smelter.
+To check the example with [operator permissions](COMMANDS.md#operators), run `/neoenchants status smelter` and `/neoenchants status vein_mine`. Expect Smelter to be disabled and Vein Mine to show a normal maximum of 5 and an effective cap of 7, unless an integration sets a lower limit. Hold a fresh pickaxe and run `/neoenchants overlevel vein_mine 7`. VII should work and VIII should fail. Use [data pack tags](TAGS.md) to exclude particular blocks from Smelter.
+
+At an anvil, a book in the second slot with **only disabled enchantments** produces no result and contributes no prior-work penalty. Remove it to rename the base item. Mixed books can still transfer allowed enchantments. Repairing or renaming the base preserves its existing dormant enchantments.
 
 ## Supported overlevels
 
@@ -60,7 +62,9 @@ The remaining enchantments support the same enable switch. Their effective cap e
 
 ### Obtaining higher ranks
 
-Pack rewards or other enchantment mods can supply higher ranks. Enabling overlevels alone leaves enchanting table rolls and ordinary book combinations at their usual limits. An operator holding a compatible item can use `/neoenchants overlevel vein_mine 10`. The command requires a rank above the normal maximum and within the active limit. Only enabled overlevels appear in its suggestions.
+Pack rewards or other enchantment mods can supply higher ranks. Enabling overlevels alone leaves enchanting table rolls and ordinary book combinations at their usual limits. [Two Vein Mine IV books make V](START_HERE.md#reach-vein-mine-v). The enchanting table's weight affects table rolls. Librarian book offers draw from the tradeable pool, which packs can change separately.
+
+An operator holding a compatible item can use `/neoenchants overlevel vein_mine 10`. The command requires a rank above the normal maximum and within the active limit. Only enabled overlevels appear in its suggestions.
 
 The existing `/neoenchants apply <id|all> [level]` uses ordinary maxima. Omitting the level preserves higher ranks on existing gear. Specifying a normal level deliberately sets it. An anvil can transfer an existing overleveled book up to the permitted rank and preserves a higher rank already on the base item. Combining equal ordinary books cannot unlock overlevels through NeoEnchants alone. Other mods can change availability or anvil behavior independently.
 
@@ -79,9 +83,13 @@ Players take turns sharing the remaining time and block attempts. Skipped target
 
 **The budget applies to queued work.** Planning and small jobs run immediately, so several players starting jobs together can still cause a long tick. Cultivator also works immediately, with up to 81 soil positions at level IV. Lowering `blocksPerTick` moves more mining, forestry and harvesting jobs into the queue. Neither setting changes enchantment size limits.
 
-Each player can have one job in progress. Keep holding the same tool and stay less than 16 blocks from the center of the first block. Changing tools, game mode or dimension, moving out of range, dying or disconnecting cancels the remaining work. Completed breaks and their rewards stand.
+Each player can have one job in progress. Use `/neoenchants cancel` or switch tools to stop. Turning on [precision mode](COMMANDS.md#players) also stops the job. Changing the stone shape applies to the next cut. Completed breaks and their rewards stand.
 
-The server skips changed or protected targets, delivers rewards after each batch and replants eligible crops in that batch. Lumberjack replants saplings when the tree is complete. If the job stops early, it drops any saplings reserved for replanting at the original cut.
+To finish a job, keep holding the same tool in the same game mode and dimension. Stay at the starting position or within 16 blocks of the first block's center. The original position accommodates extended reach. A change to the effective rank, death or disconnect can also stop work.
+
+Immediate and queued breaks both check the player, tool and target again after protection and harvest checks. The server skips unloaded or ineligible targets. NeoForge placement events remove a position from existing plans, even if someone places an identical block. A mod that writes the same block state directly without a placement event can still leave it eligible. Natural leaves may change distance as the trunk falls.
+
+Each batch delivers its rewards and replants eligible crops. Lumberjack waits for the tree to finish. If the job stops early, it drops reserved saplings at the original cut.
 
 ### Tune the queue
 
@@ -101,6 +109,26 @@ Restart and harvest a connected 8×8 patch of ripe wheat with Harvester I. With 
 If large jobs still cause spikes, lower `blocksPerTick` to queue smaller jobs or lower `timeBudgetMs` to yield sooner between attempts. If a harvest takes too long and the server has time to spare, raise one setting at a time and repeat the same test.
 
 For a busy pack, repeat this with several players in different areas and your usual claim and inventory mods enabled. Compare the longest ticks during the first swing with those during later batches. If only the first swing is expensive, check tree size and immediate jobs before lowering the time target again.
+
+### Check mod interactions
+
+- **Claims and tools.** Try a protected log, crop and ore beside an allowed one. Check extra breaks and wear in Survival. For Flock, check a protected sheep next to the one you shear, including any entity-specific interaction rules on early 26.2 loaders.
+- **Pickup mods.** Count items in inventory, items the other mod accepted and those left on the ground. A drop already collected or spawned should count once. An item entity with a custom name, owner, special delay or custom lifetime keeps its normal handling. Those drops can bypass Smelter, automatic replanting and Ender-Pull.
+- **Shared fights.** Check [dragon XP](enchantments/mining.md#sharing-a-dragon-fight) with two players, especially if you allow Intuition X. Ender-Pull II places ordinary collectible orbs at the killer. On 26.x, [Brace](enchantments/combat.md#brace) can stop a knockback-resistant enemy's horizontal movement for an instant.
+
+## Book cover resources
+
+To restyle a single [enchanted book](ENCHANTMENTS.md#enchanted-books), use its short ID in these **resource pack** paths. For Vein Mine, replace `<id>` with `vein_mine`.
+
+| File under `assets/neoenchants/` | Purpose |
+|---|---|
+| `textures/item/book/<id>.png` | Cover artwork on every version. Replace just this file to change the image. |
+| `models/item/book/<id>.json` | Generated item model that points to the artwork. |
+| `items/book/<id>.json` | Item definition pointing to the model on 26.x only. |
+
+If a pack replaces `assets/minecraft/models/item/enchanted_book.json`, its model takes priority. On 26.x this also applies to `assets/minecraft/items/enchanted_book.json`. A texture-only replacement of the vanilla book can still leave NeoEnchants covers visible. To use the pack's standard appearance throughout, run `/neoenchants covers off` or set `bookCovers=false` in [client settings](COMMANDS.md#client-controls).
+
+Only a book with exactly one visible, supported stored enchantment gets a cover. A hidden tooltip or hidden stored enchantments, custom model data, another item model or an existing matched model override keeps the original appearance. Reload resources and check a single book, a mixed book and a mystery book.
 
 ## Java API
 

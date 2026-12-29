@@ -8,6 +8,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
@@ -33,14 +36,28 @@ public final class Preservation {
         return Math.max(0, left - 1);
     }
 
-    public static boolean warnIfBlocked(Player player, ItemStack stack) {
+    private static boolean blocked(Player player, ItemStack stack) {
         if (!stack.isDamageableItem() || stack.getMaxDamage() - stack.getDamageValue() > 1
             || player.hasInfiniteMaterials() || player.isSpectator()
             || EnchantmentLimits.itemLevel(player.level(), ModEnchantments.PRESERVATION, stack) == 0) {
             return false;
         }
-        Mc.actionBar(player, Component.translatableWithFallback("neoenchants.preservation.repair",
-            "Repair %s before using it again", stack.getHoverName()));
+        return true;
+    }
+
+    private static void warn(Player player, ItemStack stack) {
+        if (!com.cyberday1.neoenchants.common.LoaderHooks.allowRepairWarning(player)) { return; }
+        Component name = stack.getHoverName();
+        String label = name.getString(21);
+        boolean shortName = !label.isBlank() && label.length() <= 20 && label.indexOf('\n') < 0;
+        Mc.actionBar(player, shortName
+            ? Component.translatableWithFallback("neoenchants.preservation.repair", "Repair %s before using it again", name)
+            : Component.translatableWithFallback("neoenchants.preservation.repair_short", "Repair this item before using it again"));
+    }
+
+    public static boolean warnIfBlocked(Player player, ItemStack stack) {
+        if (!blocked(player, stack)) { return false; }
+        warn(player, stack);
         return true;
     }
 
@@ -57,8 +74,15 @@ public final class Preservation {
             }
         });
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, (PlayerInteractEvent.RightClickBlock e) -> {
-            if (!warnIfBlocked(e.getEntity(), e.getItemStack())) { return; }
-            e.setUseItem(TriState.FALSE); // still allow containers, doors and anvils
+            if (!blocked(e.getEntity(), e.getItemStack())) { return; }
+            e.setUseItem(TriState.FALSE);
+            // The block may handle the click before item use, e.g. opening an anvil for repair.
+            var state = e.getLevel().getBlockState(e.getPos());
+            var block = state.getBlock();
+            if (e.getEntity().isShiftKeyDown() || (!(block instanceof DoorBlock || block instanceof TrapDoorBlock
+                    || block instanceof FenceGateBlock) && state.getMenuProvider(e.getLevel(), e.getPos()) == null)) {
+                warn(e.getEntity(), e.getItemStack());
+            }
             //? if >=1.21.11 {
             /*// The statue itself applies the axe action before the axe gets a turn.
             if (e.getItemStack().is(ItemTags.AXES) && e.getLevel().getBlockState(e.getPos()).getBlock() instanceof CopperGolemStatueBlock)

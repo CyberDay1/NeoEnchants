@@ -1,8 +1,6 @@
 package com.cyberday1.neoenchants.common;
 
 import com.cyberday1.neoenchants.adapter.Mc;
-import java.util.Map;
-import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -18,43 +16,26 @@ import org.jetbrains.annotations.Nullable;
 
 /** Night Vision from a helmet while underground. Server only; never shortens anyone else's Night Vision. */
 public final class Cavesight {
-    private static final class State {
+    static final class State {
         int clock;
         int lastUnder = Integer.MIN_VALUE / 2;
         /** The instance we gave, or null. */
         @Nullable MobEffectInstance ours;
+        /** Only this exact incoming instance is our renewal. Event listeners can add effects recursively. */
+        @Nullable MobEffectInstance applying;
         /** Its duration at the last check. Ours only counts down in between, so more means someone extended it. */
         int seen;
     }
-
-    private static final Map<ServerPlayer, State> STATES = new WeakHashMap<>();
 
     private Cavesight() {}
 
     /** Every player tick. */
     public static void tick(ServerPlayer player) {
         if (!LoaderHooks.isRealPlayer(player)) { return; }
-        State s = STATES.get(player);
+        State s = LoaderHooks.visionState(player);
+        if (s.clock++ % Tuning.CAVE_CHECK_INTERVAL != 0) { return; }
         MobEffectInstance now = player.getEffect(MobEffects.NIGHT_VISION);
-        boolean fresh = s == null;
-        if (fresh) {
-            s = new State();
-            STATES.put(player, s);
-            // Left over from before a relog or respawn.
-            if (now != null && looksOurs(now) && !now.isInfiniteDuration() && now.getDuration() <= Tuning.CAVE_EFFECT) {
-                own(s, now);
-            }
-        }
-        int tick = s.clock;
-        s.clock++;
-        if (tick % Tuning.CAVE_CHECK_INTERVAL != 0) { return; }
-
-        if (now == null || now != s.ours || !looksOurs(now) || now.isInfiniteDuration() || now.getDuration() > s.seen) {
-            if (fresh || s.ours != null) {
-                LoaderHooks.takeVision(player);
-            }
-            s.ours = null;
-        }
+        reconcile(player, s, now);
         int rank = player.isAlive() && !player.isSpectator()
             ? EnchantmentLimits.itemLevel(player.level(), ModEnchantments.CAVESIGHT, player.getItemBySlot(EquipmentSlot.HEAD)) : 0;
         boolean under = rank > 0 && underground(Mc.serverLevel(player), BlockPos.containing(player.getEyePosition()), rank);
@@ -62,7 +43,6 @@ public final class Cavesight {
             s.lastUnder = s.clock;
         }
         if (s.ours != null) {
-            s.seen = now.getDuration();
             if (rank == 0 || s.clock - s.lastUnder > Tuning.CAVE_GRACE) {
                 stop(player, s);
             } else if (s.seen < Tuning.CAVE_RENEW_BELOW) { give(player, s, null); }
@@ -77,22 +57,72 @@ public final class Cavesight {
         return e.getAmplifier() == 0 && e.isAmbient() && !e.isVisible() && !e.showIcon();
     }
 
+    /** Rebind an explicitly saved grant once, including before the player's first tick. */
+    private static void reconcile(ServerPlayer player, State s, @Nullable MobEffectInstance now) {
+        if (!LoaderHooks.hasVision(player)) {
+            s.ours = null;
+        } else if (now != null && looksOurs(now) && !now.isInfiniteDuration()
+            && (s.ours == null ? now.getDuration() <= Tuning.CAVE_EFFECT : now == s.ours && now.getDuration() <= s.seen)) {
+            own(s, now);
+        } else {
+            LoaderHooks.takeVision(player);
+            s.ours = null;
+        }
+    }
+
+    /** A fresh effect or forced replacement cannot inherit a previous grant, even if saved before our next check. */
+    public static void replaced(ServerPlayer player, MobEffectInstance effect) {
+        if (effect.getEffect().equals(MobEffects.NIGHT_VISION) && LoaderHooks.hasVision(player)
+            && player.getEffect(MobEffects.NIGHT_VISION) == effect) {
+            LoaderHooks.takeVision(player);
+            LoaderHooks.visionState(player).ours = null;
+        }
+    }
+
+    /** Vanilla merges same-level grants by keeping the longer timer. Let it see only real potion time. */
+    public static @Nullable MobEffectInstance beforeMerge(ServerPlayer player, MobEffectInstance active, MobEffectInstance incoming) {
+        if (!active.getEffect().equals(MobEffects.NIGHT_VISION) || !LoaderHooks.hasVision(player)) { return null; }
+        State s = LoaderHooks.visionState(player);
+        if (incoming == s.applying) { return null; }
+        reconcile(player, s, active);
+        if (s.ours == null) { return null; }
+        MobEffectInstance potion = remaining(player, s);
+        s.ours = null;
+        return potion != null ? potion : new MobEffectInstance(MobEffects.NIGHT_VISION, 0);
+    }
+
+    /** Keep the helmet lit for a short grant, even one that expires before the next cave check. */
+    public static boolean keepCovering(ServerPlayer player, MobEffectInstance active, MobEffectInstance potion) {
+        if (potion.getAmplifier() != 0 || potion.isInfiniteDuration() || potion.getDuration() >= Tuning.CAVE_RENEW_BELOW
+            || potion.getDuration() >= active.getDuration() || player.getEffect(MobEffects.NIGHT_VISION) != active) {
+            return false;
+        }
+        // The saved timer is relative to the start of this grant, not the instant the new potion arrived.
+        int elapsed = Tuning.CAVE_EFFECT - active.getDuration();
+        LoaderHooks.saveVision(player, withDuration(potion, potion.getDuration() + elapsed));
+        own(LoaderHooks.visionState(player), active);
+        return true;
+    }
+
     private static void own(State s, @Nullable MobEffectInstance e) {
         s.ours = e;
         s.seen = e == null ? 0 : e.getDuration();
     }
 
     private static void give(ServerPlayer player, State s, @Nullable MobEffectInstance borrowed) {
-        if (!player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, Tuning.CAVE_EFFECT, 0, true, false, false))) {
-            return;
+        s.applying = new MobEffectInstance(MobEffects.NIGHT_VISION, Tuning.CAVE_EFFECT, 0, true, false, false);
+        try {
+            if (!player.addEffect(s.applying)) { return; }
+        } finally {
+            s.applying = null;
         }
         // Only advance the saved potion's reference time after a successful renewal.
         if (s.ours != null) {
             borrowed = remaining(player, s);
         }
         MobEffectInstance e = player.getEffect(MobEffects.NIGHT_VISION);
-        own(s, e != null && looksOurs(e) ? e : null);
-        if (s.ours != null && borrowed != null) {
+        own(s, e != null && looksOurs(e) && e.getDuration() == Tuning.CAVE_EFFECT ? e : null);
+        if (s.ours != null) {
             LoaderHooks.saveVision(player, borrowed);
         }
     }
@@ -102,7 +132,11 @@ public final class Cavesight {
         MobEffectInstance f = LoaderHooks.takeVision(player);
         if (f == null) { return null; }
         int left = f.getDuration() - (Tuning.CAVE_EFFECT - s.seen);
-        return left > 0 ? new MobEffectInstance(MobEffects.NIGHT_VISION, left, 0, f.isAmbient(), f.isVisible(), f.showIcon()) : null;
+        return left > 0 ? withDuration(f, left) : null;
+    }
+
+    private static MobEffectInstance withDuration(MobEffectInstance effect, int ticks) {
+        return new MobEffectInstance(MobEffects.NIGHT_VISION, ticks, 0, effect.isAmbient(), effect.isVisible(), effect.showIcon());
     }
 
     /** Ends ours at once; an effect we took over gets the rest of its time back. */

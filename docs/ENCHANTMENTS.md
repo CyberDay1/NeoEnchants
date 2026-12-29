@@ -65,7 +65,9 @@ The first number is the normal maximum. Where a second number appears, **V → X
 
 ## Enchanted books
 
-With NeoEnchants installed on your client, you can tell a Vein Mine book from a Smelter book at a glance. Each cover identifies one enchantment. Check the tooltip for its rank. Books with multiple enchantments or custom model data keep their usual appearance.
+With NeoEnchants installed on your client, you can tell a Vein Mine book from a Smelter book at a glance. A special cover identifies **one visible NeoEnchants enchantment**. Check the tooltip for its rank. Mixed books, hidden enchantments and books with custom model data keep their usual appearance.
+
+Use `/neoenchants covers off` for your usual enchanted book appearance or `/neoenchants covers on` to restore the artwork. A [resource pack's book model](pack-configuration.md#book-cover-resources) takes priority. These [client settings](COMMANDS.md#client-controls) leave the item's enchantments and glint alone.
 
 The gallery shows all 24 covers for Minecraft 26.x. Minecraft 1.21.1 has 20, leaving out Short Grip, Brace, Mooring and Air Reserves.
 

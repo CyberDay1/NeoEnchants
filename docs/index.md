@@ -11,21 +11,22 @@ permalink: /
 Mine a whole vein, replant a field or find your way back to a portal. NeoEnchants adds survival enchantments to the gear you already use.
 {: .fs-5 .fw-300 }
 
-[Get started](START_HERE.md){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
-[Enchantments](ENCHANTMENTS.md){: .btn .fs-5 .mb-4 .mb-md-0 .mr-2 }
-[Pack configuration](pack-configuration.md){: .btn .fs-5 .mb-4 .mb-md-0 }
+**[Download on GitHub](https://github.com/CyberDay1/NeoEnchants/releases/latest)** · [Choose the right jar](guides/installation.md#choose-a-build)
+
+[Get started](START_HERE.md){: .btn .btn-primary .fs-5 }
+[Enchantments](ENCHANTMENTS.md){: .btn .fs-5 }
+[Pack configuration](pack-configuration.md){: .btn .fs-5 }
+{: .neoenchants-tasks }
 
 ---
 
 ## Start here
 
-| If you are… | Start with | Then try |
-|---|---|---|
-| Playing for the first time | [Your first pickaxe](START_HERE.md) | [Choose a tunnel shape](COMMANDS.md#players) |
-| Looking up an item | [Enchantment index](ENCHANTMENTS.md) | [Controls for your gear](COMMANDS.md#use-your-gear) |
-| Running a server | [Installation](guides/installation.md) | [Operator commands](COMMANDS.md#operators) |
-| Building a modpack | [Pack configuration](pack-configuration.md) | [Add ores, trees and crops](TAGS.md) |
-| Writing an integration | [Java API](JAVA_API.md) | [Level limits](pack-configuration.md#supported-overlevels) |
+- **New players** can [enchant a first pickaxe](START_HERE.md) and [choose a tunnel shape](COMMANDS.md#choose-a-mining-shape).
+- **Builders** can use [precision mode in 1.0.1](COMMANDS.md#players) to work on one target or stop a queued job.
+- **Server owners** can [install the mod](guides/installation.md) and [test gear with commands](COMMANDS.md#operators).
+- **Pack authors** can [adjust level limits](pack-configuration.md#supported-overlevels) and [add ores, trees and crops](TAGS.md).
+- **Mod developers** can [read an item's effective rank](JAVA_API.md#read-a-level).
 
 ## Pick your gear
 

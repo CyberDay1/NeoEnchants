@@ -1,17 +1,17 @@
 package com.cyberday1.neoenchants.common;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import java.util.List;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
-import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.state.BlockState;
 
 /** Runs small plans in the original break session and large ones in independently paid server turns. */
 abstract class AreaJob {
     final BreakSession cut;
     private final ResourceKey<Enchantment> enchantment;
-    private final ItemStack held;
-    private final GameType mode;
+    private final Long2ObjectOpenHashMap<BlockState> planned = new Long2ObjectOpenHashMap<>();
     private final int rank;
     private boolean cancelled;
     private long rewardNanosPerBlock;
@@ -19,9 +19,27 @@ abstract class AreaJob {
     AreaJob(BreakSession cut, ResourceKey<Enchantment> enchantment) {
         this.cut = cut;
         this.enchantment = enchantment;
-        held = cut.held;
-        mode = cut.player.gameMode.getGameModeForPlayer();
         rank = EnchantmentLimits.itemLevel(cut.level, enchantment, cut.tool);
+    }
+
+    /** Snapshot instant cuts too. Callbacks while breaking an earlier target can replace a later one. */
+    final void snapshot(List<BlockPos> targets) {
+        planned.ensureCapacity(targets.size());
+        for (BlockPos pos : targets) {
+            if (cut.level.isLoaded(pos)) { expect(pos, cut.level.getBlockState(pos)); }
+        }
+    }
+
+    final void expect(BlockPos pos, BlockState state) {
+        planned.put(pos.asLong(), state);
+    }
+
+    final BlockState expected(BlockPos pos) {
+        return planned.get(pos.asLong());
+    }
+
+    final void invalidate(BlockPos pos) {
+        planned.remove(pos.asLong());
     }
 
     abstract boolean complete();
@@ -30,7 +48,7 @@ abstract class AreaJob {
     abstract boolean step(BreakSession batch);
 
     void onQueue() {
-        // Only jobs that read targets lazily need to snapshot them before yielding.
+        // Only jobs carrying payments across batches need to reserve them before yielding.
     }
 
     void afterBatch(BreakSession batch) {
@@ -48,19 +66,22 @@ abstract class AreaJob {
     enum StartResult { COMPLETE, INTERRUPTED, QUEUED }
 
     final StartResult start(int plannedExtras) {
+        cut.job = this;
+        try {
+            return run(plannedExtras);
+        } finally {
+            cut.job = null;
+        }
+    }
+
+    private StartResult run(int plannedExtras) {
         // Include the original break in the threshold. Queued turns charge only the remaining work.
-        if (!validCut()) { return StartResult.INTERRUPTED; }
+        if (!canContinue()) { return StartResult.INTERRUPTED; }
         int budget = AreaQueue.blocksPerTick();
         if (plannedExtras < budget) {
-            // Preserve a modded tool's extended reach unless a callback moves its user out of range.
-            var startPos = cut.player.position();
             // A vetoed crop may require a spare. Bound those attempts even on the instant path.
             for (int attempts = 1; !complete() && attempts < budget; attempts++) {
-                if (!step(cut) || !validCut()) { return StartResult.INTERRUPTED; }
-                var current = cut.player.position();
-                if (!current.equals(startPos) && !cut.origin.closerToCenterThan(current, Tuning.AREA_WORK_RADIUS)) {
-                    return StartResult.INTERRUPTED;
-                }
+                if (!step(cut) || !canContinue()) { return StartResult.INTERRUPTED; }
             }
             if (complete()) {
                 afterBatch(cut);
@@ -72,17 +93,18 @@ abstract class AreaJob {
         return StartResult.QUEUED;
     }
 
-    private boolean validCut() {
-        ServerPlayer p = cut.player;
-        return !cancelled && p.getMainHandItem() == held && !held.isEmpty() && cut.playerPresent()
-            && !p.isSpectator() && p.gameMode.getGameModeForPlayer() == mode
-            && cut.level.isLoaded(cut.origin) && rank > 0 && EnchantmentLimits.itemLevel(cut.level, enchantment, held) == rank;
+    final boolean canContinue() {
+        if (cancelled || rank <= 0 || EnchantmentLimits.itemLevel(cut.level, enchantment, cut.held) != rank) { return false; }
+        // A tool may supply its rank dynamically. Check mutable context after consulting it.
+        return !cancelled && cut.canWork() && !ShapeSetting.precision(cut.player);
     }
 
-    final boolean canContinue() {
-        ServerPlayer p = cut.player;
-        return validCut() && cut.level.getServer().getPlayerList().getPlayer(p.getUUID()) == p
-            && cut.origin.closerToCenterThan(p.position(), Tuning.AREA_WORK_RADIUS);
+    final boolean validTarget(BlockPos pos, BlockState state) {
+        return canContinue() && expected(pos) != null && cut.level.isLoaded(pos) && cut.level.getBlockState(pos) == state;
+    }
+
+    final boolean cancelled() {
+        return cancelled;
     }
 
     final boolean done() {
@@ -118,7 +140,8 @@ abstract class AreaJob {
             cancel();
             return 0;
         }
-        BreakSession s = new BreakSession(cut.player, cut.level, cut.origin, cut.originState, held);
+        BreakSession s = new BreakSession(cut.player, cut.level, cut.origin, cut.originState, cut.held);
+        s.job = this;
         s.broke = true;
         int attempts = 0;
         long settling;
@@ -136,6 +159,7 @@ abstract class AreaJob {
                 afterBatch(s);
             }
         } finally {
+            s.job = null;
             Sessions.close(s);
         }
         if (!cancelled) {

@@ -14,12 +14,17 @@ import com.cyberday1.neoenchants.adapter.Mc;
 import com.cyberday1.neoenchants.common.BreakSession;
 import com.cyberday1.neoenchants.common.ModEnchantments;
 import com.cyberday1.neoenchants.common.Pipeline;
+import com.cyberday1.neoenchants.common.Sessions;
+import com.cyberday1.neoenchants.mixin.ItemEntityAccessor;
 import com.cyberday1.neoenchants.test.EnchantmentFixtures.Result;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -34,6 +39,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
+import net.neoforged.neoforge.event.level.BlockDropsEvent;
 //? if >=1.21.11 {
 /*import net.minecraft.util.TriState;
 *///?} else {
@@ -48,6 +54,7 @@ final class BlockRewardTests {
         catalog.add("smelt_lookup", "empty", BlockRewardTests::smeltLookup);
         catalog.add("capture_to_inventory", "empty", BlockRewardTests::captureToInventory);
         catalog.add("capture_spawns_once", "empty", BlockRewardTests::captureSpawnsOnce);
+        catalog.add("capture_claimed_and_custom", "empty", BlockRewardTests::claimedAndCustom);
         catalog.add("smelter_fortune", "empty", BlockRewardTests::smelterFortune);
         catalog.add("smelter_conversions", "empty", BlockRewardTests::smelterConversions);
         catalog.add("smelter_deny_exact_source", "empty", BlockRewardTests::smelterDenyExactSource);
@@ -58,6 +65,7 @@ final class BlockRewardTests {
         catalog.add("ender_pull_smelter", "empty", BlockRewardTests::enderPullSmelter);
         catalog.add("ender_pull_xp", "mid", BlockRewardTests::enderPullXp);
         catalog.add("ender_pull_pickup_event", "empty", BlockRewardTests::enderPullPickupEvent);
+        catalog.add("ender_pull_pickup_changes", "empty", BlockRewardTests::pickupChanges);
         catalog.add("combo_no_dupes", "empty", BlockRewardTests::comboNoDupes);
     }
 
@@ -120,15 +128,68 @@ final class BlockRewardTests {
         });
     }
 
-    /** No Ender-Pull: buffer is spawned exactly once at the origin. */
+    /** Ordinary tools leave the actual vanilla entity and XP at the block. */
     private static void captureSpawnsOnce(GameTestHelper h) {
         withPlayer(h, p -> {
-            Result r = breakWith(h, p, AT, Blocks.EMERALD_ORE, tool(h, Items.IRON_PICKAXE));
-            h.assertTrue(r.itemsBeforeSpawn() == 0 && r.orbsBeforeSpawn() == 0, "loader spawned before flush");
-            h.assertTrue(world(h, Items.EMERALD) == 1 && r.pre().count(Items.EMERALD) == 1, "emeralds in world " + world(h, Items.EMERALD));
-            h.assertTrue(inv(p, Items.EMERALD) == 0, "pulled without Ender-Pull");
-            h.assertTrue(r.post().xp() == r.pre().blockXp(), "xp changed without Intuition");
-            h.assertTrue(!h.getEntities(Mc.XP_ORB).isEmpty(), "xp not spawned");
+            List<ItemEntity> drops = new ArrayList<>();
+            Consumer<BlockDropsEvent> observe = event -> {
+                if (event.getBreaker() == p) { drops.addAll(event.getDrops()); }
+            };
+            NeoForge.EVENT_BUS.addListener(BlockDropsEvent.class, observe);
+            try {
+                Result r = breakWith(h, p, AT, Blocks.EMERALD_ORE, tool(h, Items.IRON_PICKAXE));
+                h.assertTrue(r.itemsBeforeSpawn() == 1 && r.orbsBeforeSpawn() > 0 && r.pre().drops().isEmpty()
+                    && r.pre().blockXp() == 0, "captured ordinary drops or XP");
+                h.assertTrue(world(h, Items.EMERALD) == 1 && inv(p, Items.EMERALD) == 0 && drops.size() == 1
+                    && h.getEntities(Mc.ITEM_ENTITY).getFirst() == drops.getFirst()
+                    && ((ItemEntityAccessor) drops.getFirst()).neoenchants$pickupDelay() == 10, "replaced a plain drop");
+            } finally {
+                NeoForge.EVENT_BUS.unregister(observe);
+                clearWorld(h);
+            }
+        });
+    }
+
+    /** A listener intentionally leaves its collected drop in the list, alongside customized entities. */
+    private static void claimedAndCustom(GameTestHelper h) {
+        withPlayer(h, p -> {
+            for (var pick : List.of(new ItemStack(Items.IRON_PICKAXE), tool(h, Items.IRON_PICKAXE, ModEnchantments.ENDER_PULL, 1),
+                tool(h, Items.IRON_PICKAXE, ModEnchantments.SMELTER, 1))) {
+                int before = inv(p, Items.RAW_IRON);
+                List<ItemEntity> custom = new ArrayList<>();
+                Consumer<BlockDropsEvent> listener = event -> {
+                    if (event.getBreaker() != p) { return; }
+                    ItemEntity iron = event.getDrops().getFirst();
+                    iron.setNoPickUpDelay();
+                    iron.playerTouch(p);
+                    h.assertTrue(iron.isRemoved(), "fixture did not collect the original drop");
+                    for (int i = 0; i < 5; i++) {
+                        var item = new ItemEntity(h.getLevel(), iron.getX(), iron.getY(), iron.getZ(), new ItemStack(Items.EMERALD));
+                        item.setDefaultPickUpDelay();
+                        custom.add(item);
+                    }
+                    custom.get(0).setPickUpDelay(600);
+                    custom.get(1).setCustomName(Component.literal("Reserved"));
+                    custom.get(2).getPersistentData().putInt("test", 42);
+                    custom.get(3).lifespan = 37;
+                    custom.get(4).setUnlimitedLifetime();
+                    event.getDrops().addAll(custom);
+                };
+                NeoForge.EVENT_BUS.addListener(BlockDropsEvent.class, listener);
+                try {
+                    Result result = breakWith(h, p, AT, Blocks.IRON_ORE, pick);
+                    h.assertTrue(result.broke() && result.pre().drops().isEmpty() && inv(p, Items.RAW_IRON) == before + 1
+                        && inv(p, Items.IRON_INGOT) == 0 && worldItems(h) == 5 && world(h, Items.EMERALD) == 5
+                        && inv(p, Items.EMERALD) == 0, "an already collected block drop paid twice");
+                    h.assertTrue(h.getEntities(Mc.ITEM_ENTITY).containsAll(custom)
+                        && ((ItemEntityAccessor) custom.get(0)).neoenchants$pickupDelay() == 600 && custom.get(1).hasCustomName()
+                        && Mc.intOrZero(custom.get(2).getPersistentData(), "test") == 42 && custom.get(3).lifespan == 37
+                        && custom.get(4).getAge() == Short.MIN_VALUE, "custom block drop data changed");
+                } finally {
+                    NeoForge.EVENT_BUS.unregister(listener);
+                    clearWorld(h);
+                }
+            }
         });
     }
 
@@ -154,8 +215,8 @@ final class BlockRewardTests {
             for (int i = 0; i < 20; i++) {
                 clearWorld(h);
                 Result r = breakWith(h, p, AT, Blocks.IRON_ORE, tool(h, Items.IRON_PICKAXE, Enchantments.FORTUNE, 3));
-                int n = r.pre().count(Items.RAW_IRON);
-                h.assertTrue(world(h, Items.RAW_IRON) == n && world(h, Items.IRON_INGOT) == 0, "control smelted");
+                int n = world(h, Items.RAW_IRON);
+                h.assertTrue(r.pre().drops().isEmpty() && n >= 1 && n <= 4 && world(h, Items.IRON_INGOT) == 0, "control smelted");
                 h.assertTrue(r.post().xp() == 0, "control xp " + r.post().xp());
                 sumPlain += n;
             }
@@ -255,8 +316,10 @@ final class BlockRewardTests {
         withPlayer(h, p -> {
             for (int i = 0; i < 10; i++) {
                 Result plain = breakWith(h, p, AT, Blocks.SCULK, tool(h, Items.IRON_HOE));
+                var orbs = h.getEntities(Mc.XP_ORB);
+                h.assertTrue(plain.pre().blockXp() == 0 && plain.post().xp() == 0 && orbs.size() == 1
+                    && orbs.getFirst().getValue() == 1, "plain sculk XP was rerouted or changed");
                 Result iv = breakWith(h, p, AT, Blocks.SCULK, tool(h, Items.IRON_HOE, ModEnchantments.INTUITION, 4));
-                h.assertTrue(plain.pre().blockXp() == 1 && plain.post().xp() == 1, "baseline " + plain.post().xp());
                 h.assertTrue(iv.pre().blockXp() == 1, "base changed before stage 5c (JSON effect still active?) " + iv.pre().blockXp());
                 h.assertTrue(iv.post().xp() == 2, "Intuition IV on 1 xp gave " + iv.post().xp());
                 Result stone = breakWith(h, p, AT, Blocks.STONE, tool(h, Items.IRON_PICKAXE, ModEnchantments.INTUITION, 4));
@@ -272,7 +335,8 @@ final class BlockRewardTests {
         withPlayer(h, p -> {
             for (int lvl = 0; lvl <= 4; lvl++) {
                 int total = 0;
-                ItemStack hoe = lvl == 0 ? tool(h, Items.IRON_HOE) : tool(h, Items.IRON_HOE, ModEnchantments.INTUITION, lvl);
+                ItemStack hoe = lvl == 0 ? tool(h, Items.IRON_HOE, ModEnchantments.ENDER_PULL, 1)
+                    : tool(h, Items.IRON_HOE, ModEnchantments.INTUITION, lvl);
                 for (int i = 0; i < n; i++) {
                     total += breakWith(h, p, AT, Blocks.SCULK, hoe.copy()).post().xp();
                     if (i % 50 == 0) {
@@ -410,6 +474,76 @@ final class BlockRewardTests {
                 NeoForge.EVENT_BUS.unregister(backpack);
             }
             clearWorld(h);
+        });
+    }
+
+    private static void pickupChanges(GameTestHelper h) {
+        checkPickupChanges(h, (p, drops) -> breakWith(h, p, AT, Blocks.STONE, tool(h, Items.IRON_PICKAXE, ModEnchantments.ENDER_PULL, 1), s -> {
+            s.drops.clear();
+            for (ItemEntity item : drops) {
+                Sessions.captureItem(s.level, s.origin, s.originState, item.getItem());
+            }
+        }));
+    }
+
+    /** Apply the same listener to both kinds of Ender-Pull delivery, including a nested ordinary pickup. */
+    static void checkPickupChanges(GameTestHelper h, BiConsumer<ServerPlayer, List<ItemEntity>> deliver) {
+        withPlayer(h, p -> {
+            Vec3 origin = Vec3.atCenterOf(h.absolutePos(AT));
+            p.setPos(origin);
+            for (var decision : List.of(TriState.DEFAULT, TriState.TRUE)) {
+                p.getInventory().clearContent();
+                var drops = new ArrayList<ItemEntity>();
+                for (Item type : List.of(Items.DIAMOND, Items.IRON_INGOT, Items.EMERALD, Items.GOLD_INGOT, Items.COAL, Items.LAPIS_LAZULI)) {
+                    drops.add(new ItemEntity(h.getLevel(), origin.x, origin.y, origin.z, new ItemStack(type, 3)));
+                }
+                UUID other = UUID.randomUUID();
+                List<ItemEntity> ground = new ArrayList<>();
+                Consumer<ItemEntityPickupEvent.Pre> edit = e -> {
+                    if (e.getPlayer() != p) { return; }
+                    ItemEntity item = e.getItemEntity();
+                    ItemStack stack = item.getItem();
+                    e.setCanPickup(decision);
+                    if (stack.is(Items.DIAMOND) && stack.getCount() == 3) {
+                        item.setItem(stack.copyWithCount(2));
+                    } else if (stack.is(Items.IRON_INGOT)) {
+                        stack.shrink(1);
+                    } else if (stack.is(Items.EMERALD)) {
+                        stack.shrink(1);
+                        item.setTarget(other);
+                        ground.add(item);
+                    } else if (stack.is(Items.GOLD_INGOT)) {
+                        item.setPickUpDelay(600);
+                        ground.add(item);
+                    } else if (stack.is(Items.COAL)) {
+                        item.discard();
+                        var nested = new ItemEntity(h.getLevel(), origin.x, origin.y, origin.z, new ItemStack(Items.FLINT));
+                        nested.setNeverPickUp();
+                        nested.playerTouch(p);
+                    } else if (stack.is(Items.FLINT)) {
+                        e.setCanPickup(TriState.TRUE);
+                    } else if (stack.is(Items.LAPIS_LAZULI)) {
+                        h.assertTrue(h.getLevel().addFreshEntity(item), "listener failed to spawn the drop");
+                        ground.add(item);
+                    }
+                };
+                NeoForge.EVENT_BUS.addListener(ItemEntityPickupEvent.Pre.class, edit);
+                try {
+                    deliver.accept(p, drops);
+                    h.assertTrue(inv(p, Items.DIAMOND) == 2 && inv(p, Items.IRON_INGOT) == 2,
+                        "inserted a stale stack or lost a partial pickup " + decision);
+                    h.assertTrue(inv(p, Items.EMERALD) == 0 && inv(p, Items.GOLD_INGOT) == 0 && inv(p, Items.COAL) == 0
+                        && inv(p, Items.LAPIS_LAZULI) == 0 && inv(p, Items.FLINT) == 1, "wrong inventory after Pre " + decision);
+                    h.assertTrue(ground.size() == 3 && h.getEntities(Mc.ITEM_ENTITY).containsAll(ground)
+                        && other.equals(ground.get(0).getTarget()) && ((ItemEntityAccessor) ground.get(1)).neoenchants$pickupDelay() == 600,
+                        "lost a listener's entity or pickup lock " + decision);
+                    h.assertTrue(world(h, Items.EMERALD) == 2 && world(h, Items.GOLD_INGOT) == 3
+                        && world(h, Items.LAPIS_LAZULI) == 3 && worldItems(h) == 8, "wrong remainder after Pre " + decision);
+                } finally {
+                    NeoForge.EVENT_BUS.unregister(edit);
+                    clearWorld(h);
+                }
+            }
         });
     }
 

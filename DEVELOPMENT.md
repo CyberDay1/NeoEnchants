@@ -9,11 +9,21 @@ Run these commands from a clean checkout with JDK 25, JDK 21 and Python 3.11 or 
 ```bash
 python3 -B -m unittest discover -s .github/scripts
 python3 .github/scripts/release.py plan
-./gradlew --no-parallel --max-workers=2 chiseledBuild check runGameTestServer
+python3 -B .github/scripts/gametests.py default --build
+python3 -B .github/scripts/gametests.py policy
+python3 -B .github/scripts/gametests.py budget
 python3 .github/scripts/release.py stage
 ```
 
-The [release script](.github/scripts/release.py) checks the mod metadata, dependencies, Java version, enchantments and book assets before copying the five JARs to `build/release/`. Builds that use a beta NeoForge version go to the beta channel on the mod platforms.
+The [GameTest runner](.github/scripts/gametests.py) starts each version and profile in a separate temporary directory. It leaves existing worlds and configs alone. Each run must report successful required tests and the expected policy or budget in all five server logs.
+
+| Profile | Coverage |
+|---|---|
+| `default --build` | Runs `chiseledBuild`, `check` and the full GameTest suite with the shipped defaults. Omit `--build` to rerun the suite alone. |
+| `policy` | Runs `policy_` tests with Smelter, Wayback, Retreat and Cavesight disabled, Vein Mine capped at VII and Intuition overlevels disabled. The test mod also applies Harvester and Cultivator limits. |
+| `budget` | Runs `budget_` tests with 32 blocks and 2.5 ms per tick. |
+
+The [release script](.github/scripts/release.py) checks metadata and loader ranges, every Java class header, both NeoForge entrypoints, common and client mixins, enchantment tags and translations. It follows each book's model and texture links and compares the PNG with its namesake in the checked-out source. All five JARs must pass before it copies any to `build/release/`. Builds that use a beta NeoForge version go to the beta channel on the mod platforms.
 
 | JAR suffix | Supported Minecraft versions | Java |
 |---|---|---|
@@ -22,6 +32,21 @@ The [release script](.github/scripts/release.py) checks the mod metadata, depend
 | `26.2` | 26.2 | 25 |
 | `26.3` | 26.3 | 25 |
 | `26.4.1` | 26.4, 26.4.1 | 25 |
+
+## Check packaged clients
+
+After staging, use the following optional check on a machine with a graphical display. Supply your own accepted Minecraft server `eula.txt`. The runner refuses to start the server without explicit acceptance.
+
+```bash
+./gradlew --no-parallel --max-workers=2 exportSmokeLaunch
+python3 -B .github/scripts/smoke.py --eula /path/to/eula.txt
+```
+
+To run one version, use a task such as `:26.2-neoforge:exportSmokeLaunch` and add `--minecraft 26.2` to the Python command. The Gradle task prepares launch files without starting a game. The [runner](.github/scripts/smoke.py) starts a temporary server bound to `127.0.0.1` with online authentication disabled for local test players. The server and preview client load the same staged JAR through `mods/`. Only the preview client receives the test mod.
+
+The preview checks the initial live shape sync, outline visibility, Short Grip on 26.x, rendered books and logout. A second NeoForge client with an empty `mods/` directory and no test code must join and receive a server message. This checks a NeoForge client without NeoEnchants. Vanilla clients and minimum supported NeoForge builds need separate compatibility runs. In particular, test the 26.2 lower bound from [its Gradle properties](versions/26.2-neoforge/gradle.properties) before widening that range.
+
+For a headless CI run, a maintainer who has accepted the Minecraft server EULA for the test environment can set the repository variable `NEOENCHANTS_SMOKE_EULA` to `eula=true`. Run **Build and release** manually with **preview** and leave the tag blank. Each version runs under Xvfb using the staged artifact from the build job. The graphical jobs stay off for pull requests, pushes, tagged previews, publishing and recovery. Remove the variable to disable them for future previews.
 
 ## Configure publishing
 

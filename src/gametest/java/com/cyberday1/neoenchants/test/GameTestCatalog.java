@@ -63,11 +63,13 @@ public final class GameTestCatalog {
         LumberjackQueueTests.register(catalog);
         AreaQueueTests.register(catalog);
         CommandTests.register(catalog);
+        FeedbackTests.register(catalog);
         PolicyTests.register(catalog);
         RewardBatchTests.register(catalog);
         ShapeTests.register(catalog);
         OutlineTests.register(catalog);
         CavesightTests.register(catalog);
+        CavesightTests.registerDisabled(catalog);
         KillTests.register(catalog);
         String prefix = System.getenv("NEOENCHANTS_TESTS");
         if (prefix == null || prefix.isEmpty()) {

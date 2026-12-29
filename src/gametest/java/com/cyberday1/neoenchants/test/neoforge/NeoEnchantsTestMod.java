@@ -1,12 +1,14 @@
 package com.cyberday1.neoenchants.test.neoforge;
 
 import com.cyberday1.neoenchants.api.NeoEnchantsApi;
+import com.cyberday1.neoenchants.test.CountingAxe;
 import com.cyberday1.neoenchants.test.GameTestCatalog;
 //? if >=1.21.5 {
 /*import com.cyberday1.neoenchants.test.neoforge.registry.NeoForgeGameTests;
 *///?} else {
 import com.cyberday1.neoenchants.test.neoforge.legacy.NeoForgeGameTests;
 //?}
+import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.event.level.BlockEvent;
@@ -14,7 +16,11 @@ import net.neoforged.neoforge.event.level.BlockEvent;
 /** Dev-only test mod (gametest source set). */
 @Mod("neoenchants_test")
 public final class NeoEnchantsTestMod {
-    public NeoEnchantsTestMod(IEventBus modBus) {
+    public NeoEnchantsTestMod(IEventBus modBus, Dist dist) {
+        // The preview client joins a packaged server with no test mod or extra registry entries.
+        if (dist == Dist.DEDICATED_SERVER) {
+            CountingAxe.register(modBus);
+        }
         if (GameTestCatalog.restrictedPolicy()) {
             // A second mod cannot lift the pack's cap. It can tighten it or withdraw its own veto.
             NeoEnchantsApi.setLimit("test_a", "neoenchants:vein_mine", 9);

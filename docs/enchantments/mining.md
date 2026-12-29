@@ -17,7 +17,7 @@ You can put all five [enchantments](../ENCHANTMENTS.md) on one pickaxe. Break on
 
 `neoenchants:vein_mine` · Pickaxe or shovel, main hand · Normal cap V · Overlevel cap X
 
-**Sneak to break just one block.** Otherwise, Vein Mine takes nearby matching blocks first, including diagonal connections. The limits below include the block you break. Levels VI to X require [overlevels](../pack-configuration.md#supported-overlevels).
+**Sneak for one swing** or use [precision mode](../COMMANDS.md#players) to keep breaking one block at a time. Otherwise, Vein Mine takes nearby matching blocks first, including diagonal connections. The limits below include the block you break. You can [combine two IV books to reach V](../START_HERE.md#reach-vein-mine-v). Levels VI to X require [overlevels](../pack-configuration.md#supported-overlevels).
 
 | Level | I | II | III | IV | V | VI | VII | VIII | IX | X |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -27,7 +27,9 @@ You can put all five [enchantments](../ENCHANTMENTS.md) on one pickaxe. Break on
 - A **pickaxe** follows one ore through stone and deepslate when the variants share an [ore tag](../TAGS.md). A coal vein touching iron stays separate. Obsidian and crying obsidian each chain with their own kind.
 - A **shovel** digs connected blocks of one kind, such as dirt or sand. Farmland, dirt paths, suspicious sand and suspicious gravel stay single-block digs.
 
-On [tunnelable stone](../TAGS.md), your pickaxe digs a shape. Use `/neoenchants shape narrow` or the [client controls](../COMMANDS.md#players) to switch. A wall starts a tunnel at your feet when possible. A floor or ceiling starts a vertical shaft. Stairs follow your facing when started on a floor or ceiling.
+**Use `/neoenchants precision on` near portals and farms.** The stone outline and `shape off` apply only to stone cuts. Vein Mine can still take a whole obsidian frame or dig the soul sand under several nether wart plants. Removing the support can uproot the plants.
+
+On [tunnelable stone](../TAGS.md), your pickaxe digs a shape. Use `/neoenchants shape narrow` or the [client controls](../COMMANDS.md#client-controls) to switch. Keep aiming at the same face until the block breaks. The face reported with the final mining action sets the direction, even if the server finishes the break a tick later. Hitting a wall starts a tunnel at your feet when possible. Hitting a floor or ceiling starts a vertical shaft. For stairs, aim at the floor or ceiling and face the way you want them to run.
 
 | Shape | Size per level | At level V |
 |---|---|---|
@@ -54,11 +56,11 @@ Sand becomes glass and logs become charcoal. You also get the recipe XP. Drops w
 
 `neoenchants:ender_pull` · Digging tools and weapons · Normal cap II
 
-**Level I** sends block drops and loot from mobs you kill straight to your inventory. **Level II** also brings their XP orbs to you, so Mending can use them. Normal pickup rules apply. If your inventory fills up, leftover items fall at the first block you broke or where the mob died.
+**Level I** sends ordinary block drops and loot from mobs you kill straight to your inventory. **Level II** also brings their XP orbs to you, so Mending can use them. If your inventory fills up, leftovers fall at the first block you broke or where the mob died. Drops with a designated owner, a special pickup delay or custom item entity data keep their pickup rules and can stay at their source.
 
 Ender-Pull, Intuition and Preservation work on axes, hoes, pickaxes, shovels, swords, maces, tridents, bows, crossbows and, on 26.x, spears.
 
-For both Ender-Pull and Intuition, the killing weapon counts. Shoot an arrow or a firework from an enchanted crossbow and you can swap to a sword before impact. Thrown tridents count too. Player deaths and Thorns kills give neither bonus.
+For both Ender-Pull and Intuition, **the killing weapon counts**. On 26.x, an offhand spear charge uses that spear's enchantments. Shoot an arrow or a firework from an enchanted crossbow and you can swap to a sword before impact. Thrown tridents count too. Player deaths and Thorns kills give neither bonus.
 
 ---
 
@@ -72,6 +74,12 @@ Fractional XP gives a chance at one more point. A mob worth 5 XP gives 6 XP at l
 
 For example, Intuition IV doubles the XP from mining coal ore with a regular pickaxe. Mining iron ore with Smelter earns the usual recipe XP because the ore itself gives no base XP.
 
+### Sharing a dragon fight
+
+The final blow decides which bonuses apply to the whole group. With the usual first dragon reward of 12,000 XP, Intuition IV gives **24,000 XP** and X gives **42,000 XP**. Ender-Pull II brings the orbs to the player who landed that blow. Anyone nearby can still collect them. Gather together before the last hit if you want to share.
+
+The dragon pays in stages. Saving and reloading preserves the remaining awards under the current server caps. If the killer is dead, disconnected or in another dimension when a batch drops, those orbs appear at the dragon.
+
 ---
 
 ## Preservation
@@ -80,4 +88,4 @@ For example, Intuition IV doubles the XP from mining coal ore with a regular pic
 
 Your item wears normally until **one durability point remains**. Even a hit that costs several points leaves that last point intact. In Survival, the worn item stops mining, attacking, firing and using tool actions such as stripping logs. You can still open doors, chests and anvils.
 
-Repair the item at an anvil or let Mending restore at least one point. A pickaxe with two points left can mine again immediately.
+Watch above the hotbar for the repair warning. Repair the item at an anvil or let Mending restore at least one point. A pickaxe with two points left can mine again immediately. A worn item in your other hand won't prevent a healthy trident from making a Riptide attack.

@@ -18,7 +18,6 @@ final class TreeFelling extends AreaJob {
     private final List<BlockPos> targets;
     private final int logEnd;
     private final int rootEnd;
-    private BlockState[] expected;
     private final Map<Item, Integer> dropped = new HashMap<>();
     private final Map<Item, Integer> fromLeaves = new HashMap<>();
     private final List<BreakSession.Drop> reserved = new ArrayList<>();
@@ -42,6 +41,7 @@ final class TreeFelling extends AreaJob {
         targets.addAll(tree.roots);
         rootEnd = targets.size();
         targets.addAll(tree.leaves);
+        snapshot(targets);
     }
 
     void fell(long startedAt) {
@@ -56,11 +56,6 @@ final class TreeFelling extends AreaJob {
 
     @Override
     void onQueue() {
-        // The planner just verified all these chunks on this server thread.
-        expected = new BlockState[targets.size()];
-        for (int i = 0; i < targets.size(); i++) {
-            expected[i] = cut.level.getBlockState(targets.get(i));
-        }
         collectSaplings(cut, true);
     }
 
@@ -93,15 +88,18 @@ final class TreeFelling extends AreaJob {
         boolean leaf = i >= rootEnd;
         boolean free = leaf || tree.levelTwo && broken % 2 == 1;
         if (free ? Areas.toolLeft(s) < 1 : !Areas.toolOk(s)) { return false; }
-        // Leaves naturally change distance after a log is removed. Still require the same species and natural state.
-        boolean removed = Areas.breakAt(s, targets.get(i), state -> {
-            if (leaf) {
-                return (expected == null || state.is(expected[i].getBlock())) && Lumberjack.natural(state);
-            }
-            return (expected == null || state == expected[i]) && (i < logEnd ? tree.wood.test(state) : state.is(Lumberjack.ROOTS));
+        BlockPos pos = targets.get(i);
+        BlockState planned = expected(pos);
+        if (planned == null) { return true; }
+        boolean removed = Areas.breakAt(s, pos, state -> {
+            // Leaves naturally change distance after a log is removed.
+            boolean matches = leaf ? state.is(planned.getBlock()) && Lumberjack.natural(state)
+                : state == planned && (i < logEnd ? tree.wood.test(state) : state.is(Lumberjack.ROOTS));
+            return matches && Areas.harvestable(s, pos, state);
         }, free);
-        if (removed && !leaf) {
-            broken++;
+        if (removed) {
+            if (leaf) { tree.cutLeaves++; }
+            else { broken++; }
         }
         return true;
     }

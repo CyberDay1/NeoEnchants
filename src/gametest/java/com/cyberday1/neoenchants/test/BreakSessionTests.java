@@ -113,10 +113,12 @@ final class BreakSessionTests {
             };
             NeoForge.EVENT_BUS.addListener(BlockDropsEvent.class, reserve);
             try {
-                for (var pick : List.of(tool(h, Items.IRON_PICKAXE), tool(h, Items.IRON_PICKAXE, ModEnchantments.ENDER_PULL, 1))) {
+                for (boolean pull : List.of(false, true)) {
                     clearWorld(h);
+                    var pick = pull ? tool(h, Items.IRON_PICKAXE, ModEnchantments.ENDER_PULL, 1) : tool(h, Items.IRON_PICKAXE);
                     var result = breakWith(h, p, AT, Blocks.IRON_ORE, pick);
-                    h.assertTrue(result.pre().drops().size() == 1 && result.pre().count(Items.RAW_IRON) == 1,
+                    h.assertTrue(result.pre().drops().size() == (pull ? 1 : 0) && result.pre().count(Items.RAW_IRON) == (pull ? 1 : 0)
+                        && world(h, Items.RAW_IRON) == (pull ? 0 : 1),
                         "captured restricted items or missed ordinary drops");
                     var left = h.getEntities(Mc.ITEM_ENTITY);
                     h.assertTrue(left.stream().anyMatch(e -> e.getItem().is(Items.DIAMOND) && recipient.equals(e.getTarget())),
